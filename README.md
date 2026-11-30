@@ -27,7 +27,8 @@ web-dashboard/
 │       ├── mbo/Mbo{Controller,Service,Repository}.java  weekly MBOs ("Objectives", 6 per manager per week): propose / acknowledge / deny / suggest, expiry
 │       ├── payroll/Payroll{Controller,Service,Repository}.java  salaries, holidays, monthly payroll runs, payslips
 │       ├── payroll/PayrollRules.java       the pay rules (no database; unit-tested)
-│       └── overtime/Overtime{Controller,Service,Repository}.java  overtime claims and approvals (quarter-day tiers)
+│       ├── overtime/Overtime{Controller,Service,Repository}.java  overtime claims and approvals (quarter-day tiers)
+│       └── inventory/Inventory{Controller,Service,Repository}.java  items, stock, item requests, in-charges
 ├── tools/parity/        API snapshot + diff (see Testing)
 └── frontend/            React 19 + Vite 6 (Node 22, see .nvmrc)
 ```
@@ -117,6 +118,7 @@ There is no self sign-up. Accounts are created inside the portal:
 | Director | See everyone's attendance; add anyone as director / manager / employee; edit roles, reporting lines, device link and status; reset passwords; run device sync. All directors have equal access. Directors report to nobody (no reporting manager). |
 | Manager  | See attendance of the people who report to them; add **employees** only (must name at least one reporting manager); set a reportee's personal leave quota. |
 | Employee | See their own attendance. Every account is an employee. |
+| Inventory in-charge | Not a role but a list a director keeps (**Inventory → Inventory in-charges**); any account can be on it. Keeps the items and stock and approves or declines item requests (never their own). |
 
 One person can hold several roles; the sidebar switcher changes the dashboard
 (the last choice is remembered per browser). An employee can report to several
@@ -327,10 +329,44 @@ Directors can export a month as CSV for the bank or accountant.
 role you're viewing as — as a director or manager: pending leave, punch fixes,
 payroll recommendations / proposals and MBOs on your turn, for the people you
 can decide for; as an employee: MBOs on your turn and your own leave / punch
-fixes decided in the last week. In every role it also lists your own days with
+fixes decided in the last week, and items approved for them to confirm (or
+declined in the last week). An inventory in-charge also gets pending item
+requests in every role. In every role it also lists your own days with
 a missing punch ("You didn't punch properly"); clicking one opens your
 employee Punch history, where the fix is requested. It is worked out on each request (no stored
 read state) and refreshes every 30 s; clicking an item opens its tab.
+
+**Inventory:** anyone signed in asks for an item and a quantity from
+**Inventory → Ask for an item** (the items an in-charge has listed, with what
+is in stock). An inventory in-charge approves it, which takes the units from
+stock at once (refused when there aren't enough), or declines it with a
+reason; nobody decides their own request. The person who asked then sees it
+under "approved items to collect" and in the bell, and presses **I've received
+it** once they have it: only they can confirm. A pending request can be
+withdrawn. Directors see everyone's requests and managers their reportees', read only — who
+asked, who approved and when, and when it was received — on their dashboard's
+Inventory tab. In-charges get pending requests in the bell in every role and
+work from an **in-charge desk** on the Inventory tab: requests to approve,
+**Items & stock** (add an item, edit its name / description, set the stock
+after a recount or restock, retire it so nobody can ask for it; items are never
+deleted) and every request. Requests are never deleted. Two approvals of the
+same item run one at a time (the item row is locked), so stock can't go below
+zero.
+
+| Method | Path | Who | Body / result |
+| ------ | ---- | --- | ------------- |
+| GET  | `/api/inventory/my` | signed in | `{incharge, items (available), requests (own)}` |
+| POST | `/api/inventory/requests` | signed in | `{itemId, quantity, reason?}` |
+| POST | `/api/inventory/requests/{id}/cancel` | requester | while pending |
+| POST | `/api/inventory/requests/{id}/received` | requester | confirms delivery of an approved request |
+| POST | `/api/inventory/requests/{id}/approve`, `/reject` | in-charge (never own) | `{note}`: optional to approve, required to reject; approve takes the stock |
+| GET  | `/api/inventory/desk` | in-charge | `{items (retired too, with pending units), requests (everyone's)}` |
+| POST | `/api/inventory/items` | in-charge | `{name, description?, stock}` — names are unique, ignoring case |
+| PUT  | `/api/inventory/items/{id}` | in-charge | `{name, description?, stock, active}` |
+| GET  | `/api/inventory/history` | director (all), manager (reportees) | `{requests}`, read only |
+| GET  | `/api/inventory/incharges` | director | `{incharges}` |
+| POST | `/api/inventory/incharges` | director | `{accountId}` (an active account) |
+| DELETE | `/api/inventory/incharges/{accountId}` | director | removes them from the list |
 
 **Missed punches:** a past day with an odd number of device punches (checked in
 but never out, or out without an in) counts as incomplete. For the last 31 days
@@ -382,6 +418,7 @@ can start first. If you change one, change the other repo too.
 | `punch_fixes` — approved missed-punch fixes (never written to `punches`) | dashboard | dashboard |
 | `payroll_salaries`, `payroll_recommendations`, `payroll_holidays`, `payroll_runs`, `payroll_lines` (reads `punches`, `leave_requests`, `punch_fixes`, `overtime_claims`) | dashboard | dashboard |
 | `overtime_claims` — overtime claims and approvals (reads `punches`, `punch_fixes`) | dashboard | dashboard |
+| `inventory_incharges`, `inventory_items`, `inventory_requests` — items, stock and item requests | dashboard | dashboard |
 
 ## Local dev with production data
 

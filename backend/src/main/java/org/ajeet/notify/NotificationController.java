@@ -3,6 +3,7 @@ package org.ajeet.notify;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import org.ajeet.attendance.PunchFixService;
 import org.ajeet.auth.AuthService;
+import org.ajeet.inventory.InventoryService;
 import org.ajeet.leave.LeaveService;
 import org.ajeet.mbo.MboService;
 import org.ajeet.overtime.OvertimeService;
@@ -35,15 +36,17 @@ class NotificationController {
     private final PayrollService payroll;
     private final PunchFixService punchFixes;
     private final OvertimeService overtime;
+    private final InventoryService inventory;
 
     NotificationController(AuthService auth, LeaveService leave, MboService mbo, PayrollService payroll,
-                           PunchFixService punchFixes, OvertimeService overtime) {
+                           PunchFixService punchFixes, OvertimeService overtime, InventoryService inventory) {
         this.auth = auth;
         this.leave = leave;
         this.mbo = mbo;
         this.payroll = payroll;
         this.punchFixes = punchFixes;
         this.overtime = overtime;
+        this.inventory = inventory;
     }
 
     /** One bell item. {@code as} is set only when the item belongs to another role than the one asked. */
@@ -64,7 +67,9 @@ class NotificationController {
     /**
      * Items waiting on this account, newest first. As a director: everything
      * they can decide; as a manager: their reportees'; as an employee: MBOs on
-     * their turn plus their own requests decided in the last 7 days. Each item
+     * their turn plus their own requests decided in the last 7 days and items
+     * approved for them to confirm. An inventory in-charge also gets pending
+     * item requests in every role. Each item
      * names the tab the dashboard should open.
      */
     private List<Item> items(AuthService.Account acct, String as) throws IOException {
@@ -93,6 +98,16 @@ class NotificationController {
                             c.day() + " · " + days(c.days()) + " · by " + c.decidedBy()
                                     + (c.decisionNote() == null || c.decisionNote().isBlank() ? "" : " - \"" + c.decisionNote() + "\""),
                             "payslips", c.decidedAt()));
+            for (InventoryService.Request r : inventory.mine(me)) {
+                if (r.status().equals("approved"))
+                    out.add(item("inventory-approved", r.id(), "Item approved - confirm when you receive it",
+                            r.quantity() + " × " + r.item() + " · by " + r.decidedBy(), "inventory", r.decidedAt()));
+                else if (r.status().equals("rejected") && r.decidedAt() != null && r.decidedAt() > weekAgo)
+                    out.add(item("inventory-decided", r.id(), "Item request declined",
+                            r.quantity() + " × " + r.item() + " · by " + r.decidedBy()
+                                    + (r.decisionNote().isBlank() ? "" : " - \"" + r.decisionNote() + "\""),
+                            "inventory", r.decidedAt()));
+            }
         } else {
             boolean director = as.equals(AuthService.DIRECTOR);
             // a manager-view only covers their reportees, even for someone who is also a director
@@ -122,6 +137,12 @@ class NotificationController {
                         && (t.managerId() == null || t.managerId() == me))
                     out.add(item("mbo", t.id(), "Objective waiting on you · " + t.employeeName(), t.title(), "mbo", t.updatedAt()));
         }
+        // an inventory in-charge decides requests from the Inventory tab of every dashboard
+        if (inventory.isIncharge(me))
+            for (InventoryService.Request r : inventory.all())
+                if (r.status().equals("pending") && r.accountId() != me)
+                    out.add(item("inventory", r.id(), "Item request · " + r.name(),
+                            r.quantity() + " × " + r.item(), "inventory", r.createdAt()));
         // your own incomplete punches, in every role: a manager asks their own reporting manager,
         // so the item opens the employee Punch history where the fix is requested
         for (PunchFixService.MissingDay d : punchFixes.missingDays(me, acct.enrollNumber())) {
