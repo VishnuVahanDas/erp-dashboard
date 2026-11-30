@@ -316,8 +316,12 @@ requests waiting for them. Directors still see and decide everything. Each line 
 generated, so a payslip doesn't change if punches are re-synced later. An approved missed-punch
 fix widens that day's span (earliest in, latest out of device punches and the
 fix) and is noted in the breakdown; pending or rejected fixes are ignored.
-Employees see finalized months in a **Payslips** tab (print / save as PDF from
-the browser); directors can export a month as CSV for the bank or accountant.
+Employees see finalized months in a **Payslips** tab; **Download PDF** prints
+the payslip as one A4 page on the company letterhead (logo, address, phone,
+email; net pay also in words) through the browser's "Save as PDF", named
+`Payslip <yyyy-MM> <name>`. The letterhead details are `COMPANY` in
+`frontend/src/payslip.jsx` and the logo is `frontend/src/assets/vyom-logo.png`.
+Directors can export a month as CSV for the bank or accountant.
 
 **Notifications:** the bell in the header lists what's waiting on you in the
 role you're viewing as — as a director or manager: pending leave, punch fixes,

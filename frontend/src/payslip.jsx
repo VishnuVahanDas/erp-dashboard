@@ -1,0 +1,161 @@
+/* The payslip as an A4 document on the company letterhead, for print / "Save as PDF". */
+
+import { createPortal } from 'react-dom';
+import logo from './assets/vyom-logo.png';
+
+/** Letterhead details, as on the company's official letterhead. */
+export const COMPANY = {
+  name: 'Vyom Drones Private Limited',
+  address: ['380 C P Colony, Morar', 'Gwalior, M.P. 474006'],
+  phone: '+91-9403857399',
+  email: 'info@vyomdrones.in',
+};
+
+// same formats as payroll.jsx (kept here so this module stands alone)
+const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const hrs = (n) => `${Math.round(Number(n || 0) * 100) / 100} h`;
+const days = (d) => `${Math.round(d * 100) / 100} day${d > 1 ? 's' : ''}`;
+const monthName = (ym) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const dateLong = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+/* ------------------------------------------------------- amount in words */
+
+const ONES = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve',
+  'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+const TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+const two = (n) => (n < 20 ? ONES[n] : TENS[Math.floor(n / 10)] + (n % 10 ? ` ${ONES[n % 10]}` : ''));
+const three = (n) => [Math.floor(n / 100) ? `${ONES[Math.floor(n / 100)]} Hundred` : '', n % 100 ? two(n % 100) : ''].filter(Boolean).join(' ');
+
+/** Indian numbering: crore, lakh, thousand. */
+function words(n) {
+  if (n === 0) return 'Zero';
+  const crore = Math.floor(n / 1e7), lakh = Math.floor(n / 1e5) % 100, thousand = Math.floor(n / 1000) % 100, rest = n % 1000;
+  return [crore ? `${words(crore)} Crore` : '', lakh ? `${two(lakh)} Lakh` : '', thousand ? `${two(thousand)} Thousand` : '',
+    rest ? three(rest) : ''].filter(Boolean).join(' ');
+}
+
+/** 12345.5 -> "Rupees Twelve Thousand Three Hundred Forty Five and Fifty Paise Only". */
+export function rupeesInWords(amount) {
+  const paise = Math.round(Math.max(0, Number(amount) || 0) * 100);
+  const r = Math.floor(paise / 100), p = paise % 100;
+  return `Rupees ${words(r)}${p ? ` and ${two(p)} Paise` : ''} Only`;
+}
+
+/* -------------------------------------------------------------- document */
+
+const PhoneIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="1" width="8" height="14" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M7 12.5h2" stroke="currentColor" strokeWidth="1.4" /></svg>
+);
+const MailIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="3.5" width="13" height="9" rx="1" fill="none" stroke="currentColor" strokeWidth="1.3" /><path d="M2 4.5l6 4.5 6-4.5" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>
+);
+
+/**
+ * One payslip line (from /api/payroll/my) as an A4 page. enrollNumber: the employee's device id
+ * (shown when known). Pure markup: no state, no effects.
+ */
+export function PayslipDocument({ p, enrollNumber, generatedOn = new Date() }) {
+  const [y, m] = p.month.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const prorated = p.gross < p.fullGross;
+  const correction = Number(p.correctionHours) || 0;
+
+  const earnings = [
+    ['Basic', p.basic],
+    ['House rent allowance (HRA)', p.hra],
+    ['Other allowance', p.otherAllowance],
+    ...(prorated ? [['Joined mid-month (not payable)', -(p.fullGross - p.gross)]] : []),
+    ...(p.overtimePay > 0 ? [[`Overtime · ${days(p.overtimeDays)} × ${money(p.dayRate)}`, p.overtimePay]] : []),
+  ];
+  const deductions = [
+    [`Attendance · ${hrs(Math.max(0, p.missedHours + correction))} × ${money(p.hourRate)}`, p.cut],
+  ];
+  const rows = Math.max(earnings.length, deductions.length);
+  const totalEarnings = p.gross + (p.overtimePay || 0);
+
+  return (
+    <article className="slip">
+      <header className="slip-lh">
+        <div className="slip-co">
+          <h1>{COMPANY.name}</h1>
+          {COMPANY.address.map((l) => <p key={l}>{l}</p>)}
+          <div className="slip-contact">
+            <span><PhoneIcon />{COMPANY.phone}</span>
+            <span><MailIcon />{COMPANY.email}</span>
+          </div>
+        </div>
+        <img className="slip-logo" src={logo} alt="Vyom Drones" />
+      </header>
+
+      <div className="slip-title">
+        <div>
+          <h2>PAYSLIP</h2>
+          <span>for the month of {monthName(p.month)}</span>
+        </div>
+        <span className="slip-status">{p.paidOn ? `Paid on ${dateLong(p.paidOn)}` : 'Finalized · payment pending'}</span>
+      </div>
+
+      <table className="slip-info">
+        <tbody>
+          <tr><th>Employee name</th><td>{p.name}</td><th>Employee ID</th><td>{p.accountId}</td></tr>
+          <tr><th>Email</th><td>{p.email}</td><th>Device ID</th><td>{enrollNumber ?? '—'}</td></tr>
+          <tr><th>Pay period</th><td>1 – {lastDay} {monthName(p.month)}</td><th>Working days counted</th><td>{p.workingDays}</td></tr>
+        </tbody>
+      </table>
+
+      <table className="slip-amounts">
+        <thead>
+          <tr><th>Earnings</th><th className="amt">Amount</th><th>Deductions</th><th className="amt">Amount</th></tr>
+        </thead>
+        <tbody>
+          {Array.from({ length: rows }, (_, i) => (
+            <tr key={i}>
+              <td>{earnings[i]?.[0] ?? ''}</td>
+              <td className="amt">{earnings[i] ? (earnings[i][1] < 0 ? `− ${money(-earnings[i][1])}` : money(earnings[i][1])) : ''}</td>
+              <td>{deductions[i]?.[0] ?? ''}</td>
+              <td className="amt">{deductions[i] ? money(deductions[i][1]) : ''}</td>
+            </tr>
+          ))}
+          <tr className="tot">
+            <td>Total earnings</td><td className="amt">{money(totalEarnings)}</td>
+            <td>Total deductions</td><td className="amt">{money(p.cut)}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div className="slip-net">
+        <div>
+          <span>Net pay</span>
+          <small>{rupeesInWords(p.net)}</small>
+        </div>
+        <b>{money(p.net)}</b>
+      </div>
+
+      <div className="slip-notes">
+        <p>Missed hours {hrs(p.missedHours)}{correction ? `, correction ${correction > 0 ? '+' : ''}${hrs(correction)}` : ''}
+          {p.correctionNote ? ` (“${p.correctionNote}”)` : ''}.</p>
+        <p>Day rate = gross ÷ {lastDay} days = {money(p.dayRate)}; hour rate = day rate ÷ 8 = {money(p.hourRate)}.
+          Sundays, holidays and approved leave are paid; overtime is paid at the day rate.</p>
+      </div>
+
+      <footer className="slip-foot">
+        <span>This is a computer-generated payslip and does not need a signature.</span>
+        <span>Generated on {generatedOn.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+      </footer>
+    </article>
+  );
+}
+
+/** The A4 document, hidden on screen and the only thing printed while it is mounted. */
+export function PayslipPrint({ p, enrollNumber }) {
+  return createPortal(<div className="print-root"><PayslipDocument p={p} enrollNumber={enrollNumber} /></div>, document.body);
+}
+
+/** Opens the print dialog ("Save as PDF"); the PDF is named after the month and the employee. */
+export function printPayslip(p) {
+  const title = document.title;
+  document.title = `Payslip ${p.month} ${p.name}`.replace(/[\\/:*?"<>|]/g, '');
+  const restore = () => { document.title = title; window.removeEventListener('afterprint', restore); };
+  window.addEventListener('afterprint', restore);
+  window.print();
+}

@@ -52,6 +52,9 @@ frontend/  React 19 + Vite 6, plain JSX, no router or state library
   src/leave.jsx  leave module UI
   src/mbo.jsx    MBO module UI (labelled "Objectives") + Performance panel
   src/payroll.jsx  payroll UI: director run / salaries / holidays, manager view, payslips
+  src/payslip.jsx  the payslip as an A4 letterhead document for print / "Save as PDF" (COMPANY details,
+                 amount in words); rendered through a portal under <body>, the only thing printed while open
+  src/assets/vyom-logo.png  company logo for documents (from the letterhead; replace with the original file)
   src/team.jsx   People → Teams view and the person details dialog
   src/punchfix.jsx  missed-punch requests + incomplete-day list (employee) and approval queue (dashboard)
   src/overtime.jsx  overtime claims (employee, in Payslips) and Payroll → Overtime (approve / decline / grant)

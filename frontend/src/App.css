@@ -866,16 +866,48 @@ button.link.who:hover > span { color: var(--cyan); }
 @media (max-width: 560px) { .payslip-who, .payslip-cols { grid-template-columns: 1fr; } }
 
 /* print just the payslip, black on white */
+/* payslip as an A4 letterhead document (payslip.jsx): hidden on screen; while a payslip is open,
+   printing shows only it. Sizes in mm / pt so the page is the same in every browser. */
+.print-root { display: none; }
+@page { size: A4 portrait; margin: 12mm 14mm; }
 @media print {
-  body * { visibility: hidden; }
-  .payslip, .payslip * { visibility: visible; }
-  .payslip { position: absolute; top: 0; left: 0; width: 100%; max-width: none; padding: 24px; color: #000; background: #fff; }
-  .payslip .no-print { display: none; }
-  .payslip-head span, .payslip-who span, .payslip-who small, .payslip-cols h4, .payslip-note, .payslip-rule { color: #333; }
-  .payslip-net { background: #eef6f5; }
-  .payslip-net b { color: #000; }
-  .payslip .pill { border: 1px solid #999; color: #000; background: none; }
+  html, body { background: #fff !important; }
+  body:has(> .print-root) > *:not(.print-root) { display: none !important; }
+  body:has(> .print-root)::before, body:has(> .print-root)::after { display: none !important; } /* the app's background grid */
+  .print-root { display: block; }
 }
+.slip {
+  font-family: Arial, Helvetica, sans-serif; font-size: 10pt; line-height: 1.4; color: #1b1b1b; background: #fff;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+.slip p { margin: 0; }
+.slip-lh { display: flex; justify-content: space-between; align-items: center; gap: 8mm; padding-bottom: 3mm; border-bottom: 0.75pt solid #222; }
+.slip-co h1 { font-family: Cambria, Georgia, 'Times New Roman', serif; font-size: 18pt; font-weight: 400; margin: 0 0 2mm; color: #111; }
+.slip-co p { font-size: 9pt; }
+.slip-contact { display: flex; gap: 9mm; margin-top: 2.5mm; font-size: 9pt; }
+.slip-contact span { display: inline-flex; align-items: center; gap: 1.5mm; }
+.slip-contact svg { width: 3.4mm; height: 3.4mm; color: #333; }
+.slip-logo { width: 56mm; height: auto; flex: none; }
+.slip-title { display: flex; justify-content: space-between; align-items: flex-end; margin: 8mm 0 4mm; }
+.slip-title h2 { margin: 0; font-size: 16pt; letter-spacing: 0.12em; color: #0c79a8; }
+.slip-title > div span { font-size: 10.5pt; color: #444; }
+.slip-status { font-size: 9pt; padding: 1mm 3mm; border: 0.6pt solid #999; border-radius: 1mm; color: #333; }
+.slip table { width: 100%; border-collapse: collapse; }
+.slip th, .slip td { border: 0.5pt solid #c8c8c8; padding: 1.8mm 2.5mm; text-align: left; vertical-align: top;
+  font-family: inherit; font-size: inherit; letter-spacing: normal; text-transform: none; white-space: normal; color: inherit; } /* undo the app's table styles */
+.slip-info { margin-bottom: 5mm; }
+.slip-info th { width: 19%; background: #f2f6f8; font-weight: 600; font-size: 9pt; color: #333; }
+.slip-info td { width: 31%; }
+.slip-amounts thead th { background: #e6f5fb; color: #0c5f82; font-size: 9pt; text-transform: uppercase; letter-spacing: 0.06em; }
+.slip-amounts .amt { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; width: 17%; }
+.slip-amounts tr.tot td { font-weight: 700; border-top: 1pt solid #444; background: #fafafa; }
+.slip-net { display: flex; justify-content: space-between; align-items: center; gap: 6mm; margin-top: 5mm; padding: 3.5mm 4.5mm;
+  border: 0.9pt solid #e05810; border-radius: 1.5mm; background: #fff3ec; }
+.slip-net span { font-size: 11pt; font-weight: 700; }
+.slip-net small { display: block; margin-top: 1mm; font-size: 9pt; color: #444; }
+.slip-net b { font-size: 16pt; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.slip-notes { margin-top: 5mm; font-size: 8.5pt; color: #555; display: flex; flex-direction: column; gap: 1mm; }
+.slip-foot { display: flex; justify-content: space-between; gap: 6mm; margin-top: 14mm; padding-top: 3mm; border-top: 0.5pt solid #bbb; font-size: 8pt; color: #666; }
 
 /* teams + person details */
 .team-summary { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 0 0 16px; font-size: 13px; color: var(--muted); }
