@@ -10,6 +10,7 @@ import { PersonDialog, TeamsView } from './team.jsx';
 import { MyPunchFixes, PunchFixQueue } from './punchfix.jsx';
 import { WorkCalendar } from './calendar.jsx';
 import { NotificationBell } from './notify.jsx';
+import { EmployeeInventory, OpsInventory } from './inventory.jsx';
 
 const TOKEN_KEY = 'attendance_token';
 const roleKey = (id) => `vyom_role_${id}`;
@@ -325,15 +326,17 @@ function EmployeeView({ me, ctx }) {
              { key: 'leave', label: 'Leave', icon: 'calendar' },
              { key: 'mbo', label: 'Objectives', icon: 'chat', count: mboWaiting },
              { key: 'payslips', label: 'Payslips', icon: 'money' },
+             { key: 'inventory', label: 'Inventory', icon: 'box' },
            ]}
-           subtitle={{ home: greeting(), leave: 'Leave tracking', mbo: 'Weekly objectives & conversations', payslips: 'Payroll' }[tab] || 'Personal history'}
-           title={{ home: name, leave: 'My leave', mbo: 'My objectives', payslips: 'My payslips' }[tab] || 'My punch history'}>
+           subtitle={{ home: greeting(), leave: 'Leave tracking', mbo: 'Weekly objectives & conversations', payslips: 'Payroll', inventory: 'Items & assets' }[tab] || 'Personal history'}
+           title={{ home: name, leave: 'My leave', mbo: 'My objectives', payslips: 'My payslips', inventory: 'Inventory' }[tab] || 'My punch history'}>
       <Toasts error={error} onClose={() => setError(null)} />
 
       {tab === 'home' && <LeaveBalance me={me} />}
       {tab === 'leave' && <EmployeeLeave me={me} />}
       {tab === 'mbo' && <EmployeeMbo me={me} threads={mbos} reload={loadMbo} />}
       {tab === 'payslips' && <EmployeePayslips me={me} />}
+      {tab === 'inventory' && <EmployeeInventory me={me} />}
 
       {!linked && (tab === 'home' || tab === 'log') && (
         <section className="panel">
@@ -795,6 +798,7 @@ function OpsView({ me, ctx, scope }) {
     leave: ['Leave requests', isDirector ? 'Everyone · LTS' : 'Your team · LTS'],
     mbo: ['Objectives', isDirector ? 'Everyone · weekly objectives & conversations' : 'Your team · weekly objectives & conversations'],
     payroll: ['Payroll', isDirector ? 'Salaries, holidays & monthly runs' : 'Your team · finalized months'],
+    inventory: ['Inventory', isDirector ? 'Everyone · who asked and received' : 'Your team · who asked and received'],
   };
   const mboWaiting = mbos.filter((t) => myTurn(t, me)).length;
   const pendingLeave = leaves.filter((r) => r.status === 'pending' && r.accountId !== me.id).length;
@@ -809,6 +813,7 @@ function OpsView({ me, ctx, scope }) {
              { key: 'leave', label: 'Leave requests', icon: 'calendar', count: pendingLeave },
              { key: 'mbo', label: 'Objectives', icon: 'chat', count: mboWaiting },
              { key: 'payroll', label: 'Payroll', icon: 'money' },
+             { key: 'inventory', label: 'Inventory', icon: 'box' },
            ]}
            actions={isDirector ? <>
              <AgentChip agent={agent} />
@@ -945,6 +950,7 @@ function OpsView({ me, ctx, scope }) {
       {tab === 'leave' && <OpsLeave me={me} isDirector={isDirector} requests={leaves} balanceOf={leaveBalanceOf} reload={loadLeave} />}
       {tab === 'mbo' && <OpsMbo me={me} isDirector={isDirector} threads={mbos} people={people} reload={loadMbo} />}
       {tab === 'payroll' && <OpsPayroll me={me} isDirector={isDirector} people={people} />}
+      {tab === 'inventory' && <OpsInventory me={me} isDirector={isDirector} people={people} />}
 
       {editing && (
         <PersonForm me={me} isDirector={isDirector} person={editing === 'new' ? null : editing}

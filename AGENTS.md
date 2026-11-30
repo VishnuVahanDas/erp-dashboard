@@ -45,6 +45,9 @@ backend/   Java 25, Spring Boot 4.1 (webmvc, jdbc, actuator), Maven wrapper
     overtime/Overtime{Controller,Service,Repository}  /overtime/* claims (own table); tier rule in
                                  OvertimeService.otDays, counted from a 9:00 h span (OT_START_MIN; a full day for
                                  cuts is PayrollRules.SHIFT_MIN = 8:30 h); payroll pays approved days
+    inventory/Inventory{Controller,Service,Repository}  /inventory/* items + stock, item requests, the in-charge
+                                 list (own tables; in-charge is a list directors keep, not a role); approve
+                                 locks the item row (FOR UPDATE) before taking stock
   src/test/java/org/ajeet/       unit tests for the pay, leave and overtime rules
 tools/parity/  API snapshot + diff, to prove a backend refactor changes no response
 frontend/  React 19 + Vite 6, plain JSX, no router or state library
@@ -58,6 +61,8 @@ frontend/  React 19 + Vite 6, plain JSX, no router or state library
   src/team.jsx   People → Teams view and the person details dialog
   src/punchfix.jsx  missed-punch requests + incomplete-day list (employee) and approval queue (dashboard)
   src/overtime.jsx  overtime claims (employee, in Payslips) and Payroll → Overtime (approve / decline / grant)
+  src/inventory.jsx  Inventory tab: own requests + confirm receipt (employee), in-charge desk (requests,
+                 items & stock), read-only history (director / manager), in-charge list (director)
   src/notify.jsx   notifications bell (GET /api/notifications)
   src/calendar.jsx  My calendar on the employee's My dashboard: holidays, leave and attendance per day;
                  its day rules copy PayrollRules (SHIFT_MIN, HALF_DAY_REQUIRED_MIN, GRACE_MIN), so change both together

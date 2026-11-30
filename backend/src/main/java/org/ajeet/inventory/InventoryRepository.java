@@ -1,0 +1,191 @@
+package org.ajeet.inventory;
+
+import org.springframework.context.annotation.DependsOn;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+
+/**
+ * SQL for the inventory (tables inventory_incharges, inventory_items, inventory_requests).
+ * Creates its tables at startup; after accounts (references them).
+ */
+@Repository
+@DependsOn("authRepository")
+class InventoryRepository {
+
+    private final JdbcClient db;
+
+    InventoryRepository(JdbcClient db) {
+        this.db = db;
+        db.sql("""
+                CREATE TABLE IF NOT EXISTS inventory_incharges (
+                    account_id BIGINT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+                    added_by   BIGINT REFERENCES accounts(id) ON DELETE SET NULL,
+                    added_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+                )""").update();
+        db.sql("""
+                CREATE TABLE IF NOT EXISTS inventory_items (
+                    id          BIGSERIAL PRIMARY KEY,
+                    name        TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    stock       INT NOT NULL DEFAULT 0 CHECK (stock >= 0),
+                    active      BOOLEAN NOT NULL DEFAULT true,
+                    created_by  BIGINT REFERENCES accounts(id) ON DELETE SET NULL,
+                    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+                    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+                )""").update();
+        // one item per name (ignoring case), so the list has no look-alikes
+        db.sql("CREATE UNIQUE INDEX IF NOT EXISTS inventory_items_name ON inventory_items (lower(name))").update();
+        db.sql("""
+                CREATE TABLE IF NOT EXISTS inventory_requests (
+                    id            BIGSERIAL PRIMARY KEY,
+                    account_id    BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                    item_id       BIGINT NOT NULL REFERENCES inventory_items(id),
+                    quantity      INT NOT NULL CHECK (quantity > 0),
+                    reason        TEXT NOT NULL DEFAULT '',
+                    status        TEXT NOT NULL DEFAULT 'pending'
+                                  CHECK (status IN ('pending','approved','rejected','cancelled','delivered')),
+                    decided_by    BIGINT REFERENCES accounts(id) ON DELETE SET NULL,
+                    decided_at    TIMESTAMPTZ,
+                    decision_note TEXT NOT NULL DEFAULT '',
+                    delivered_at  TIMESTAMPTZ,
+                    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+                )""").update();
+    }
+
+    // ------------------------------------------------------------ in-charges
+
+    boolean isIncharge(long accountId) {
+        return db.sql("SELECT 1 FROM inventory_incharges WHERE account_id = ?")
+                .params(accountId).query(Integer.class).optional().isPresent();
+    }
+
+    List<InventoryService.Incharge> incharges() {
+        return db.sql("""
+                        SELECT a.id, COALESCE(NULLIF(a.full_name,''), a.email), a.email, a.status,
+                               COALESCE(NULLIF(b.full_name,''), b.email), (EXTRACT(EPOCH FROM i.added_at) * 1000)::bigint
+                        FROM inventory_incharges i
+                        JOIN accounts a ON a.id = i.account_id
+                        LEFT JOIN accounts b ON b.id = i.added_by
+                        ORDER BY 2""")
+                .query((rs, n) -> new InventoryService.Incharge(rs.getLong(1), rs.getString(2), rs.getString(3),
+                        rs.getString(4), rs.getString(5), rs.getLong(6)))
+                .list();
+    }
+
+    /** false when the account doesn't exist or isn't active. */
+    boolean activeAccount(long accountId) {
+        return db.sql("SELECT 1 FROM accounts WHERE id = ? AND status = 'active'")
+                .params(accountId).query(Integer.class).optional().isPresent();
+    }
+
+    void addIncharge(long accountId, long by) {
+        db.sql("INSERT INTO inventory_incharges (account_id, added_by) VALUES (?, ?) ON CONFLICT DO NOTHING")
+                .params(accountId, by).update();
+    }
+
+    int removeIncharge(long accountId) {
+        return db.sql("DELETE FROM inventory_incharges WHERE account_id = ?").params(accountId).update();
+    }
+
+    // ----------------------------------------------------------------- items
+
+    /** Items, by name; activeOnly hides retired ones. pending = units asked for and waiting. */
+    List<InventoryService.Item> items(boolean activeOnly) {
+        return db.sql("""
+                        SELECT i.id, i.name, i.description, i.stock, i.active,
+                               COALESCE((SELECT SUM(r.quantity) FROM inventory_requests r
+                                         WHERE r.item_id = i.id AND r.status = 'pending'), 0)::int
+                        FROM inventory_items i
+                        """ + (activeOnly ? "WHERE i.active " : "") + "ORDER BY lower(i.name)")
+                .query((rs, n) -> new InventoryService.Item(rs.getLong(1), rs.getString(2), rs.getString(3),
+                        rs.getInt(4), rs.getBoolean(5), rs.getInt(6)))
+                .list();
+    }
+
+    /** Throws DuplicateKeyException when an item has that name. */
+    long insertItem(String name, String description, int stock, long by) {
+        return db.sql("""
+                        INSERT INTO inventory_items (name, description, stock, created_by)
+                        VALUES (?, ?, ?, ?) RETURNING id""")
+                .params(name, description, stock, by).query(Long.class).single();
+    }
+
+    /** Throws DuplicateKeyException when another item has that name; 0 = no such item. */
+    int updateItem(long id, String name, String description, int stock, boolean active) {
+        return db.sql("""
+                        UPDATE inventory_items SET name = ?, description = ?, stock = ?, active = ?, updated_at = now()
+                        WHERE id = ?""")
+                .params(name, description, stock, active, id).update();
+    }
+
+    /** The item's stock, locked for this transaction (approvals of the same item run one at a time); null = none. */
+    Integer lockStock(long itemId) {
+        return db.sql("SELECT stock FROM inventory_items WHERE id = ? FOR UPDATE")
+                .params(itemId).query(Integer.class).optional().orElse(null);
+    }
+
+    Boolean itemActive(long itemId) {
+        return db.sql("SELECT active FROM inventory_items WHERE id = ?")
+                .params(itemId).query(Boolean.class).optional().orElse(null);
+    }
+
+    void takeStock(long itemId, int quantity) {
+        db.sql("UPDATE inventory_items SET stock = stock - ?, updated_at = now() WHERE id = ?")
+                .params(quantity, itemId).update();
+    }
+
+    // -------------------------------------------------------------- requests
+
+    /** Requests matching where (positional ? params), newest first. */
+    List<InventoryService.Request> requests(String where, Object... params) {
+        return db.sql("""
+                        SELECT r.id, r.account_id, COALESCE(NULLIF(a.full_name,''), a.email), a.email,
+                               r.item_id, i.name, r.quantity, r.reason, r.status,
+                               COALESCE(NULLIF(d.full_name,''), d.email),
+                               (EXTRACT(EPOCH FROM r.decided_at) * 1000)::bigint, r.decision_note,
+                               (EXTRACT(EPOCH FROM r.delivered_at) * 1000)::bigint,
+                               (EXTRACT(EPOCH FROM r.created_at) * 1000)::bigint
+                        FROM inventory_requests r
+                        JOIN accounts a ON a.id = r.account_id
+                        JOIN inventory_items i ON i.id = r.item_id
+                        LEFT JOIN accounts d ON d.id = r.decided_by
+                        """ + "WHERE " + where + " ORDER BY r.created_at DESC LIMIT 500")
+                .params(params)
+                .query((rs, n) -> new InventoryService.Request(rs.getLong(1), rs.getLong(2), rs.getString(3),
+                        rs.getString(4), rs.getLong(5), rs.getString(6), rs.getInt(7), rs.getString(8),
+                        rs.getString(9), rs.getString(10), (Long) rs.getObject(11), rs.getString(12),
+                        (Long) rs.getObject(13), rs.getLong(14)))
+                .list();
+    }
+
+    long insertRequest(long accountId, long itemId, int quantity, String reason) {
+        return db.sql("""
+                        INSERT INTO inventory_requests (account_id, item_id, quantity, reason)
+                        VALUES (?, ?, ?, ?) RETURNING id""")
+                .params(accountId, itemId, quantity, reason).query(Long.class).single();
+    }
+
+    /** Moves a request from one status to the next as a decision; 0 = it wasn't in that status any more. */
+    int decide(long id, String from, String to, long by, String note) {
+        return db.sql("""
+                        UPDATE inventory_requests SET status = ?, decided_by = ?, decided_at = now(), decision_note = ?
+                        WHERE id = ? AND status = ?""")
+                .params(to, by, note, id, from).update();
+    }
+
+    /** The requester withdraws; 0 = not pending any more. */
+    int cancel(long id) {
+        return db.sql("UPDATE inventory_requests SET status = 'cancelled' WHERE id = ? AND status = 'pending'")
+                .params(id).update();
+    }
+
+    /** The receiver confirms they have it; 0 = not approved (waiting for delivery) any more. */
+    int deliver(long id) {
+        return db.sql("""
+                        UPDATE inventory_requests SET status = 'delivered', delivered_at = now()
+                        WHERE id = ? AND status = 'approved'""")
+                .params(id).update();
+    }
+}
