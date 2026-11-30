@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Avatar, Empty, Icon, Modal, Stat, Toasts, call, fmtDuration } from './ui.jsx';
 import { MyOvertime, OT_RULE, OvertimeHistory, OvertimePanel, otDaysLabel, pendingOvertimeCount } from './overtime.jsx';
+import { PayslipPrint, printPayslip } from './payslip.jsx';
 
 const STATUS = {
   draft: { label: 'Draft', pill: 'warn' },
@@ -1078,7 +1079,7 @@ function PersonPayDialog({ me, person, onClose }) {
 
 /* ------------------------------------------------------------ payslips */
 
-function Payslip({ p, onDays }) {
+function Payslip({ p, onDays, enrollNumber }) {
   const prorated = p.gross < p.fullGross;
   return (
     <article className="payslip">
@@ -1119,8 +1120,11 @@ function Payslip({ p, onDays }) {
         Sundays, holidays and approved leave are paid. {OT_RULE}</small>
       <div className="leave-act no-print">
         <button className="btn ghost small" onClick={() => onDays(p)}><Icon name="calendar" size={15} />Attendance</button>
-        <button className="btn primary small" onClick={() => window.print()}><Icon name="log" size={15} />Print / save PDF</button>
+        <button className="btn primary small" title="Opens the print dialog: choose “Save as PDF” to download"
+                onClick={() => printPayslip(p)}><Icon name="log" size={15} />Download PDF</button>
       </div>
+      {/* the A4 letterhead version: hidden on screen, the only thing printed */}
+      <PayslipPrint p={p} enrollNumber={enrollNumber} />
     </article>
   );
 }
@@ -1158,7 +1162,7 @@ export function EmployeePayslips({ me }) {
             {list.map((x) => <option key={x.month} value={x.month}>{monthLabel(x.month)} · {money(x.net)}</option>)}
           </select>
         </div>
-        {p && <Payslip p={p} onDays={setDays} />}
+        {p && <Payslip p={p} onDays={setDays} enrollNumber={me.enrollNumber} />}
       </section>
     </>)}
     {days && <DaysDialog me={me} line={days} onClose={() => setDays(null)} />}
