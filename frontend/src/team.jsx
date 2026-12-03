@@ -259,7 +259,7 @@ export function PersonDialog({ me, person, leaves, balanceOf, mbos, onLeaveChang
       <div className="person-top">
         <Avatar label={person.name || person.email} />
         <div>
-          <b>{person.employeeCode ? `Employee ID ${person.employeeCode}` : 'No employee ID'}{person.pan ? ` · PAN ${person.pan}` : ''}</b>
+          <b>{person.designation ? `${person.designation} · ` : ''}{person.employeeCode ? `Employee ID ${person.employeeCode}` : 'No employee ID'}{person.pan ? ` · PAN ${person.pan}` : ''}</b>
           <small>
             {(person.roles || ['employee']).join(', ')}
             {' · '}{person.enrollNumber != null ? `device #${person.enrollNumber}` : 'not linked to the device'}

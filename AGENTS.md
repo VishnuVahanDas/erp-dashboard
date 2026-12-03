@@ -28,6 +28,9 @@ backend/   Java 25, Spring Boot 4.1 (webmvc, jdbc, actuator), Maven wrapper
     auth/AuthService             accounts, roles, reporting lines, sessions, PBKDF2 passwords, first-director
                                  seed; people changes run one at a time (last-director + device-link rules)
     auth/AuthRepository          its SQL and tables (accounts, account_roles, reporting_lines, sessions)
+    orgchart/OrgChart{Controller,Service,Repository}  /org-chart: active people + reporting lines for everyone
+                                 signed in (reads auth's tables, owns none); only what a colleague may see,
+                                 never email / PAN; the frontend builds the tree
     attendance/Attendance{Controller,Service,Repository}  /attendance/* punches + device users (read side;
                                  creates the shared users/punches tables, before every other repository)
     attendance/PunchFix{Controller,Service,Repository}  /punch-fixes/* missed-punch requests (own table; never
@@ -63,6 +66,8 @@ frontend/  React 19 + Vite 6, plain JSX, no router or state library
   src/overtime.jsx  overtime claims (employee, in Payslips) and Payroll → Overtime (approve / decline / grant)
   src/inventory.jsx  Inventory tab: own requests + confirm receipt (employee), in-charge desk (requests,
                  items & stock), read-only history (director / manager), in-charge list (director)
+  src/orgchart.jsx  Org chart tab (all roles): centred on one person (managers above, peers beside, team
+                 below), per-card team toggle, search; directors also see the "no reporting manager" list
   src/notify.jsx   notifications bell (GET /api/notifications)
   src/calendar.jsx  My calendar on the employee's My dashboard: holidays, leave and attendance per day;
                  its day rules copy PayrollRules (SHIFT_MIN, HALF_DAY_REQUIRED_MIN, GRACE_MIN), so change both together

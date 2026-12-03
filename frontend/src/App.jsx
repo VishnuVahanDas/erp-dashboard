@@ -11,6 +11,7 @@ import { MyPunchFixes, PunchFixQueue } from './punchfix.jsx';
 import { WorkCalendar } from './calendar.jsx';
 import { NotificationBell } from './notify.jsx';
 import { EmployeeInventory, OpsInventory } from './inventory.jsx';
+import { OrgChart } from './orgchart.jsx';
 
 const TOKEN_KEY = 'attendance_token';
 const roleKey = (id) => `vyom_role_${id}`;
@@ -327,9 +328,10 @@ function EmployeeView({ me, ctx }) {
              { key: 'mbo', label: 'Objectives', icon: 'chat', count: mboWaiting },
              { key: 'payslips', label: 'Payslips', icon: 'money' },
              { key: 'inventory', label: 'Inventory', icon: 'box' },
+             { key: 'org', label: 'Org chart', icon: 'org' },
            ]}
-           subtitle={{ home: greeting(), leave: 'Leave tracking', mbo: 'Weekly objectives & conversations', payslips: 'Payroll', inventory: 'Items & assets' }[tab] || 'Personal history'}
-           title={{ home: name, leave: 'My leave', mbo: 'My objectives', payslips: 'My payslips', inventory: 'Inventory' }[tab] || 'My punch history'}>
+           subtitle={{ home: greeting(), leave: 'Leave tracking', mbo: 'Weekly objectives & conversations', payslips: 'Payroll', inventory: 'Items & assets', org: 'Who reports to whom' }[tab] || 'Personal history'}
+           title={{ home: name, leave: 'My leave', mbo: 'My objectives', payslips: 'My payslips', inventory: 'Inventory', org: 'Org chart' }[tab] || 'My punch history'}>
       <Toasts error={error} onClose={() => setError(null)} />
 
       {tab === 'home' && <LeaveBalance me={me} />}
@@ -337,6 +339,7 @@ function EmployeeView({ me, ctx }) {
       {tab === 'mbo' && <EmployeeMbo me={me} threads={mbos} reload={loadMbo} />}
       {tab === 'payslips' && <EmployeePayslips me={me} />}
       {tab === 'inventory' && <EmployeeInventory me={me} />}
+      {tab === 'org' && <OrgChart me={me} />}
 
       {!linked && (tab === 'home' || tab === 'log') && (
         <section className="panel">
@@ -474,6 +477,7 @@ function PersonForm({ me, isDirector, person, onClose, onSaved }) {
   const [email, setEmail] = useState(person?.email || '');
   const [employeeCode, setEmployeeCode] = useState(person?.employeeCode || '');
   const [pan, setPan] = useState(person?.pan || '');
+  const [designation, setDesignation] = useState(person?.designation || '');
   const [password, setPassword] = useState('');
   const [enroll, setEnroll] = useState(person?.enrollNumber ?? '');
   const [roles, setRoles] = useState(person?.roles || ['employee']);
@@ -509,7 +513,7 @@ function PersonForm({ me, isDirector, person, onClose, onSaved }) {
         : lines.filter((l) => l.managerId).map((l) => ({ managerId: Number(l.managerId), project: l.project.trim() }));
       if (needsManager && reportsTo.length === 0) throw new Error('pick at least one reporting manager');
       const body = {
-        name, enrollNumber: enroll === '' ? null : Number(enroll), reportsTo,
+        name, enrollNumber: enroll === '' ? null : Number(enroll), reportsTo, designation: designation.trim(),
         ...(isDirector ? { roles, employeeCode: employeeCode.trim(), pan: pan.trim() } : {}),
       };
       if (editing) {
@@ -544,6 +548,10 @@ function PersonForm({ me, isDirector, person, onClose, onSaved }) {
           <label className="field">
             <span>Email {editing && <em className="dim">(their sign-in)</em>}</span>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          </label>
+          <label className="field">
+            <span>Designation <em className="dim">(optional, shown on the org chart)</em></span>
+            <input value={designation} onChange={(e) => setDesignation(e.target.value)} maxLength={80} placeholder="e.g. Flight Engineer" />
           </label>
           {isDirector && (<>
             <label className="field">
@@ -801,7 +809,7 @@ function OpsView({ me, ctx, scope }) {
     (!day || dayOf(p.time) === day) &&
     (!q || `${p.name} ${p.enrollNumber}`.toLowerCase().includes(q.toLowerCase())));
   const shownPeople = people.filter((p) => !pq ||
-    `${p.name} ${p.email} ${p.employeeCode || ''} ${p.pan || ''} ${p.project || ''} ${(p.reportsTo || []).map((l) => `${l.managerName} ${l.project}`).join(' ')}`
+    `${p.name} ${p.email} ${p.employeeCode || ''} ${p.designation || ''} ${p.pan || ''} ${p.project || ''} ${(p.reportsTo || []).map((l) => `${l.managerName} ${l.project}`).join(' ')}`
       .toLowerCase().includes(pq.toLowerCase()));
 
   const peopleLabel = isDirector ? 'People' : 'My team';
@@ -813,6 +821,7 @@ function OpsView({ me, ctx, scope }) {
     mbo: ['Objectives', isDirector ? 'Everyone · weekly objectives & conversations' : 'Your team · weekly objectives & conversations'],
     payroll: ['Payroll', isDirector ? 'Salaries, holidays & monthly runs' : 'Your team · finalized months'],
     inventory: ['Inventory', isDirector ? 'Everyone · who asked and received' : 'Your team · who asked and received'],
+    org: ['Org chart', 'Who reports to whom'],
   };
   const mboWaiting = mbos.filter((t) => myTurn(t, me)).length;
   const pendingLeave = leaves.filter((r) => r.status === 'pending' && r.accountId !== me.id).length;
@@ -828,6 +837,7 @@ function OpsView({ me, ctx, scope }) {
              { key: 'mbo', label: 'Objectives', icon: 'chat', count: mboWaiting },
              { key: 'payroll', label: 'Payroll', icon: 'money' },
              { key: 'inventory', label: 'Inventory', icon: 'box' },
+             { key: 'org', label: 'Org chart', icon: 'org' },
            ]}
            actions={isDirector ? <>
              <AgentChip agent={agent} />
@@ -941,7 +951,7 @@ function OpsView({ me, ctx, scope }) {
                 <tbody>
                   {shownPeople.map((p, i) => (
                     <tr key={`${p.id}-${i}`} className="mbo-row" onClick={() => setViewing(p)}>
-                      <td><div className="who"><Avatar label={p.name || p.email} /><span>{p.name || p.email.split('@')[0]}{p.id === me.id && ' (you)'}<small>{p.employeeCode ? `ID ${p.employeeCode}` : 'no employee ID'}</small></span></div></td>
+                      <td><div className="who"><Avatar label={p.name || p.email} /><span>{p.name || p.email.split('@')[0]}{p.id === me.id && ' (you)'}<small>{[p.designation, p.employeeCode ? `ID ${p.employeeCode}` : 'no employee ID'].filter(Boolean).join(' · ')}</small></span></div></td>
                       {isDirector ? (<>
                         <td className="mono">{p.pan || <span className="dim">—</span>}</td>
                         <td><RoleChips roles={p.roles} /></td>
@@ -966,6 +976,7 @@ function OpsView({ me, ctx, scope }) {
       {tab === 'mbo' && <OpsMbo me={me} isDirector={isDirector} threads={mbos} people={people} reload={loadMbo} />}
       {tab === 'payroll' && <OpsPayroll me={me} isDirector={isDirector} people={people} />}
       {tab === 'inventory' && <OpsInventory me={me} isDirector={isDirector} people={people} />}
+      {tab === 'org' && <OrgChart me={me} isDirector={isDirector} />}
 
       {editing && (
         <PersonForm me={me} isDirector={isDirector} person={editing === 'new' ? null : editing}
