@@ -34,6 +34,10 @@ import java.util.Set;
  *
  * Cancelling: the employee may cancel while pending, or while approved and not
  * yet started. Approvers may cancel any pending/approved request in their scope.
+ *
+ * Leave touching a month whose payroll is finalized or paid can't be applied
+ * for, approved, or cancelled once approved (rejecting and withdrawing a pending
+ * request still work: they don't change pay). A director reopens the month first.
  */
 @Service
 public class LeaveService {
@@ -186,6 +190,7 @@ public class LeaveService {
         if (days <= 0) throw new IllegalArgumentException("those dates are all Sundays or holidays - no leave needed");
 
         repo.lockAccount(who.id());
+        requireOpenPayroll(from, to);
         String clash = overlap(who.id(), from, to, half);
         if (clash != null) throw new IllegalArgumentException(clash);
 
@@ -212,6 +217,7 @@ public class LeaveService {
         if (!r.status().equals("pending"))
             throw new IllegalArgumentException("this request is already " + r.status());
         if (approve) {
+            requireOpenPayroll(LocalDate.parse(r.from()), LocalDate.parse(r.to()));
             int year = LocalDate.parse(r.from()).getYear();
             double quota = quotaOf(r.accountId(), r.category());
             double used = repo.sumDays(r.accountId(), r.category(), year, "approved");
@@ -228,11 +234,14 @@ public class LeaveService {
 
     /**
      * Owner: pending, or approved and not yet started. Approver (manager of
-     * the employee, or director): any pending/approved request.
+     * the employee, or director): any pending/approved request. Approved leave
+     * in a month whose payroll is finalized or paid stays (it was paid that way).
      */
     @Transactional(rollbackFor = Exception.class)
     public void cancel(AuthService.Account who, long id) {
         LeaveRequest r = require(id);
+        repo.lockAccount(r.accountId());
+        r = require(id); // as it is now that no other change for this person can run
         if (!r.status().equals("pending") && !r.status().equals("approved"))
             throw new IllegalArgumentException("this request is already " + r.status());
         boolean own = r.accountId() == who.id();
@@ -243,7 +252,7 @@ public class LeaveService {
         } else if (!canManage(who, r.accountId())) {
             throw new Forbidden("you can't cancel this request");
         }
-        repo.lockAccount(r.accountId());
+        if (r.status().equals("approved")) requireOpenPayroll(LocalDate.parse(r.from()), LocalDate.parse(r.to()));
         repo.cancel(id, who.id());
     }
 
@@ -276,6 +285,16 @@ public class LeaveService {
     }
 
     static boolean isShort(String half) { return half.equals("late") || half.equals("early"); }
+
+    /**
+     * Refuses leave touching a month whose payroll is finalized or paid: the payslip is already
+     * fixed. Holds those months' payroll locks (shared) until the transaction ends.
+     */
+    private void requireOpenPayroll(LocalDate from, LocalDate to) {
+        String locked = repo.lockedPayroll(from, to);
+        if (locked != null)
+            throw new IllegalArgumentException("payroll for " + locked + " - leave in that month can't change; ask a director");
+    }
 
     /** This person's quota for a category: their personal one, else the company default. */
     private double quotaOf(long accountId, String category) {

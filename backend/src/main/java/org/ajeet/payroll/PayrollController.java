@@ -141,8 +141,15 @@ class PayrollController {
         return Map.of("days", payroll.days(me, PayrollService.month(month), Long.parseLong(id)));
     }
 
-    /** generate (answers people), finalize, paid {paidOn?}: directors. */
-    @PostMapping("/runs/{month:\\d{4}-\\d{2}}/{action:generate|finalize|paid}")
+    /** Before finalizing: pending requests and changes (block), missing punches (warn), history. Directors. */
+    @GetMapping("/runs/{month:\\d{4}-\\d{2}}/checks")
+    PayrollService.Checks checks(@CurrentAccount AuthService.Account me, @PathVariable String month) {
+        Guard.requireRole(me, AuthService.DIRECTOR);
+        return payroll.checks(PayrollService.month(month));
+    }
+
+    /** generate (answers people), finalize, reopen {reason}, paid {paidOn?}: directors. */
+    @PostMapping("/runs/{month:\\d{4}-\\d{2}}/{action:generate|finalize|reopen|paid}")
     Map<String, Object> run(@CurrentAccount AuthService.Account me, @PathVariable String month,
                             @PathVariable String action, @RequestBody(required = false) byte[] raw) {
         Guard.requireRole(me, AuthService.DIRECTOR);
@@ -153,7 +160,8 @@ class PayrollController {
         switch (action) {
             case "generate" -> out.put("people", payroll.generate(ym));
             case "finalize" -> payroll.finalizeRun(me, ym);
-            default -> payroll.markPaid(ym, b.path("paidOn").asString(""));
+            case "reopen" -> payroll.reopen(me, ym, b.path("reason").asString(""));
+            default -> payroll.markPaid(me, ym, b.path("paidOn").asString(""));
         }
         return out;
     }

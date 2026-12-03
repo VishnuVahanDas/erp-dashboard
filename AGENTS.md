@@ -40,7 +40,9 @@ backend/   Java 25, Spring Boot 4.1 (webmvc, jdbc, actuator), Maven wrapper
     mbo/Mbo{Controller,Service,Repository}  /mbo/* weekly MBOs ("Objectives" in the UI; up to 6 per manager
                                  per week, grouped by month, expire when the week ends); the limit locks the pair
     payroll/Payroll{Controller,Service,Repository}  /payroll/* salaries, holidays, monthly runs; run changes
-                                 lock the month, salary changes the person
+                                 lock the month, salary changes the person. Finalize waits for no pending
+                                 fix / overtime / leave in the month; reopen (finalized -> draft) needs a
+                                 reason; history in payroll_run_events (append-only)
     payroll/PayrollRules         the pay rules (compute, missedMinutes, SHIFT_MIN...): no database, unit-tested
     overtime/Overtime{Controller,Service,Repository}  /overtime/* claims (own table); tier rule in
                                  OvertimeService.otDays, counted from a 9:00 h span (OT_START_MIN; a full day for
@@ -93,6 +95,16 @@ docker-compose.yml  db (postgres:17) + backend + web (nginx), project name pinne
     ... FOR UPDATE`; a one-per-X rule is best a unique index (catch
     `DuplicateKeyException`). Decisions update `WHERE status = 'pending'`, so the
     first one wins.
+  - **Anything that changes a month's pay** (punch fixes, overtime, leave)
+    checks that month's payroll isn't finalized through the module's
+    `lockedPayroll`, which takes the `payroll-run:<yyyy-MM>` advisory lock
+    *shared*; `PayrollRepository.lockMonth` takes it exclusive. The calling
+    service method must be `@Transactional`, or the lock is released before the
+    write. A new module that feeds payroll follows the same pattern and adds its
+    pending requests to `PayrollRepository.pendingRequests`.
+  - **SQL in text blocks:** Java strips trailing spaces on each text-block line,
+    so `"""...account_id """ + "IN (...)"` becomes `account_idIN`. Start
+    a joined fragment with its own space (see `IN_RUN`).
   - **Repository:** SQL on `JdbcClient` (no JPA). It creates its own tables in
     its constructor (next point); `@DependsOn` when its tables reference another
     area's (`authRepository` for accounts).

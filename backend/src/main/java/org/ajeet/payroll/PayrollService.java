@@ -21,7 +21,10 @@ import java.util.Map;
  * plus approved overtime. The pay rules themselves are in {@link PayrollRules}.
  *
  * A run is per month: draft (regenerate / correct freely) -> finalized
- * (locked) -> paid. Salaries are append-only rows with an effective date.
+ * (locked) -> paid. Finalizing waits until no punch fix, overtime claim or
+ * leave request for the month is pending; a director can reopen a finalized
+ * (not paid) month with a reason. Each step is kept in payroll_run_events.
+ * Salaries are append-only rows with an effective date.
  * Directors manage everything; managers read finalized lines of their
  * reportees; employees read their own finalized payslips.
  *
@@ -52,9 +55,30 @@ public class PayrollService {
 
     public record Holiday(String day, String name) {}
 
-    /** status: draft | finalized | paid. month is yyyy-MM. overtimeChanged: a draft whose month has overtime approved after it was generated. */
+    /**
+     * status: draft | finalized | paid. month is yyyy-MM. overtimeChanged: a draft whose month has overtime
+     * approved after it was generated. reopened*: the latest reopen (directors only; null otherwise).
+     */
     public record Run(String month, String status, long generatedAt, Long finalizedAt, String finalizedBy,
-                      String paidOn, int people, double totalNet, boolean overtimeChanged) {}
+                      String paidOn, int people, double totalNet, boolean overtimeChanged,
+                      Long reopenedAt, String reopenedBy, String reopenNote) {}
+
+    /** One entry of a run's history. action: finalized | reopened | paid. */
+    public record RunEvent(String action, String by, String note, long at) {}
+
+    /** A request touching the month still waiting for a decision. kind: punch | overtime | leave. Dates yyyy-MM-dd. */
+    public record PendingRequest(String kind, long id, long accountId, String name, String from, String to, String detail) {}
+
+    /** A past day with an odd number of device punches and no fix asked (HH:mm, oldest first). */
+    public record MissingPunch(long accountId, String name, String day, List<String> punches) {}
+
+    /**
+     * What stands between a draft and finalizing it. pending and changed block finalizing;
+     * missingPunches is only a warning (someone may really have left without punching out).
+     * changed: kind (punch | overtime | leave | salary) -> how many decisions since the draft was generated.
+     */
+    public record Checks(List<PendingRequest> pending, Map<String, Integer> changed, List<MissingPunch> missingPunches,
+                         List<RunEvent> history) {}
 
     /** One employee's month. gross is prorated for a mid-month start. */
     public record Line(String month, String status, long accountId, String name, String email, boolean linked,
@@ -297,19 +321,83 @@ public class PayrollService {
         if (repo.correct(ym, accountId, hours, n) == 0) throw new IllegalArgumentException("no payroll line for that person");
     }
 
+    /** What blocks or warns before finalizing the month, plus its history (director). */
+    public Checks checks(YearMonth ym) {
+        return new Checks(repo.pendingRequests(ym), repo.changedSinceGenerated(ym), repo.missingPunches(ym), repo.events(ym));
+    }
+
+    /**
+     * Locks the month. Refused while a missed-punch fix, overtime claim or leave request of
+     * someone in the run still waits for a decision, or when one was decided after the draft was
+     * generated (regenerate first, so the numbers include it). Days with a missing punch are only
+     * a warning, shown in checks. Punch fix, overtime and leave writes hold this month's lock
+     * shared, so none can slip in between these checks and the update.
+     */
     @Transactional(rollbackFor = Exception.class)
     public void finalizeRun(AuthService.Account who, YearMonth ym) {
         repo.lockMonth(ym);
         requireStatus(ym, "draft", "finalized");
+        List<PendingRequest> pending = repo.pendingRequests(ym);
+        if (!pending.isEmpty())
+            throw new IllegalArgumentException(ym + " can't be finalized yet: " + describePending(pending)
+                    + " still waiting for a decision - approve or reject them first");
+        Map<String, Integer> changed = repo.changedSinceGenerated(ym);
+        if (!changed.isEmpty())
+            throw new IllegalArgumentException("approvals changed since this draft was generated ("
+                    + describeChanged(changed) + ") - regenerate " + ym + " first");
         repo.finalizeRun(ym, who.id());
+        repo.addEvent(ym, "finalized", who.id(), "");
+    }
+
+    /**
+     * Director takes a finalized month back to draft, with a reason (kept in the run's history).
+     * Payslips disappear for employees and managers until it's finalized again, and requests for
+     * the month can be decided again. A paid month can't be reopened - the money is out; fix it in
+     * the next month instead.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void reopen(AuthService.Account who, YearMonth ym, String reason) {
+        String r = reason == null ? "" : reason.trim();
+        if (r.isEmpty()) throw new IllegalArgumentException("say why the month is reopened");
+        if (r.length() > MAX_NOTE) throw new IllegalArgumentException("reason is too long");
+        repo.lockMonth(ym);
+        String s = repo.runStatus(ym);
+        if (s == null) throw new IllegalArgumentException("no payroll for " + ym);
+        if (s.equals("paid"))
+            throw new IllegalArgumentException(ym + " is already paid - it can't be reopened; correct it in the next month's payroll");
+        if (!s.equals("finalized")) throw new IllegalArgumentException(ym + " is " + s + " - only a finalized month can be reopened");
+        repo.reopen(ym);
+        repo.addEvent(ym, "reopened", who.id(), r);
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public void markPaid(YearMonth ym, String paidOn) {
+    public void markPaid(AuthService.Account who, YearMonth ym, String paidOn) {
         repo.lockMonth(ym);
         requireStatus(ym, "finalized", "marked paid");
         LocalDate d = paidOn == null || paidOn.isBlank() ? repo.today() : date(paidOn, "paid on");
         repo.markPaid(ym, d);
+        repo.addEvent(ym, "paid", who.id(), "paid on " + d);
+    }
+
+    private static final Map<String, String[]> KIND_WORDS = Map.of(
+            "punch", new String[]{"missed-punch fix", "missed-punch fixes"},
+            "overtime", new String[]{"overtime claim", "overtime claims"},
+            "leave", new String[]{"leave request", "leave requests"},
+            "salary", new String[]{"salary", "salaries"});
+
+    private static String countOf(String kind, int n) {
+        String[] w = KIND_WORDS.get(kind);
+        return n + " " + (n == 1 ? w[0] : w[1]);
+    }
+
+    private static String describePending(List<PendingRequest> pending) {
+        Map<String, Integer> byKind = new java.util.LinkedHashMap<>();
+        for (PendingRequest p : pending) byKind.merge(p.kind(), 1, Integer::sum);
+        return String.join(", ", byKind.entrySet().stream().map(e -> countOf(e.getKey(), e.getValue())).toList());
+    }
+
+    private static String describeChanged(Map<String, Integer> changed) {
+        return String.join(", ", changed.entrySet().stream().map(e -> countOf(e.getKey(), e.getValue())).toList());
     }
 
     // --------------------------------------------------------------- helpers

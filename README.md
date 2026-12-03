@@ -162,9 +162,9 @@ directors and old pending/rejected sign-ups become `disabled`.
 | POST | `/api/sync` | director | `{since?}` → queues a sync for the agent, waits up to 25 s (`202` if still running) |
 | GET  | `/api/sync/status` | director | agent `online`, host, last sync, last error |
 | GET  | `/api/leave/my` | signed in | own requests + this year's `balance` per category |
-| POST | `/api/leave` | signed in | `{category: personal\|sick, from, to, halfDay?: first\|second\|late\|early, hours?, reason}`; `hours` only for late/early |
-| POST | `/api/leave/{id}/approve`, `/reject` | reporting manager, director | `{note?}`; not your own request; first decision wins |
-| POST | `/api/leave/{id}/cancel` | owner, reporting manager, director | owner: pending, or approved and not started |
+| POST | `/api/leave` | signed in | `{category: personal\|sick, from, to, halfDay?: first\|second\|late\|early, hours?, reason}`; `hours` only for late/early; no date in a finalized/paid payroll month |
+| POST | `/api/leave/{id}/approve`, `/reject` | reporting manager, director | `{note?}`; not your own request; first decision wins; approve refused in a finalized/paid payroll month |
+| POST | `/api/leave/{id}/cancel` | owner, reporting manager, director | owner: pending, or approved and not started; approved leave in a finalized/paid payroll month can't be cancelled |
 | GET  | `/api/leave/team` | manager | reportees' `requests`, plus `usage` (approved + pending days per person, year and category), `quotas` and `personQuotas` (`{accountId, category, days, setBy, setAt}`) |
 | GET  | `/api/leave/all` | director | everyone's `requests`, `usage`, `quotas` and `personQuotas` |
 | GET / PUT | `/api/leave/quotas` | signed in / director | company default `{personal, sick}` days per calendar year |
@@ -179,7 +179,10 @@ late, early) is a single date. Late and first half take the morning, early and
 second half the evening, so late + early on one day is fine but late + first
 half clashes. A request must fit in the yearly quota counting approved + pending
 days, and can't cross into a new year. The company quotas default to 12
-personal / 6 sick.
+personal / 6 sick. Leave touching a month whose payroll is finalized or paid
+can't be applied for, approved, or cancelled once approved (the payslip is
+already fixed); rejecting or withdrawing a pending request still works. A
+director reopens the month first (see Payroll).
 
 **Personal quotas:** quotas differ per person. A director (anyone) or the
 person's manager (their reportees) sets that person's own days per category
@@ -258,13 +261,16 @@ browser from the threads the tab already loads; there is no extra API.
 | GET  | `/api/payroll/runs/{yyyy-MM}/{accountId}/days` | director, the employee, their manager | day-by-day breakdown (finalized months for non-directors) |
 | POST | `/api/payroll/runs/{yyyy-MM}/generate` | director | (re)builds a draft month; corrections are kept |
 | POST | `/api/payroll/runs/{yyyy-MM}/{accountId}/correction` | director | `{hours, note}` ± missed hours, draft only; note required |
-| POST | `/api/payroll/runs/{yyyy-MM}/finalize`, `/paid` | director | draft → finalized (locked) → paid `{paidOn?}` |
+| GET  | `/api/payroll/runs/{yyyy-MM}/checks` | director | before finalizing: `pending` requests (`{kind: punch\|overtime\|leave, id, accountId, name, from, to, detail}`), `changed` (decisions since the draft was generated, kind → count), `missingPunches` (`{accountId, name, day, punches}`, warning only) and the month's `history` (`{action: finalized\|reopened\|paid, by, note, at}`, newest first) |
+| POST | `/api/payroll/runs/{yyyy-MM}/finalize`, `/paid` | director | draft → finalized (locked) → paid `{paidOn?}`; finalize is refused (400) while `checks` shows anything `pending` or `changed` |
+| POST | `/api/payroll/runs/{yyyy-MM}/reopen` | director | `{reason}` required: finalized → draft; refused for a paid month |
 | GET  | `/api/payroll/my` | signed in | own finalized/paid payslips |
 | GET  | `/api/payroll/person/{accountId}` | director (every month), the person's manager, self (finalized/paid months) | one person's lines across months, newest first |
 
 Lines carry `overtimeDays` and `overtimePay`; each day of the breakdown carries
 `otMin` and `otDays`; a run carries `overtimeChanged` (a draft with overtime
-approved after it was generated, so it needs regenerating).
+approved after it was generated, so it needs regenerating) and, for directors,
+the latest reopen: `reopenedAt`, `reopenedBy`, `reopenNote` (null otherwise).
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
@@ -288,6 +294,22 @@ starts mid-month is paid from that date. The director can add a ± hours
 correction with a note (forgotten punch, unlinked account) before finalizing;
 a finalized month can't change. Net pay = gross − cut + overtime pay.
 
+**Finalizing and reopening:** a month can only be finalized once nothing for
+it is waiting: no pending missed-punch fix, overtime claim or leave request
+(for people in that month's run). A fix, claim or leave decided after the draft
+was generated (or a salary approved since) also blocks it until the director
+regenerates, so the locked numbers include it. Days with a **missing punch**
+(an odd number of device punches, no fix asked for) are only a warning: the
+director can still finalize. Monthly payroll shows all of this above the lines
+before finalizing. A director can **Reopen** a finalized month with a reason:
+it goes back to draft, payslips disappear for employees and managers until
+it's finalized again, and requests for the month can be decided again. A
+**paid** month can't be reopened (the money is out); correct it in the next
+month. Finalize, reopen and paid are kept, with who and when, in
+`payroll_run_events` (append-only), shown as the month's **History**. Punch
+fix, overtime and leave writes take the month's payroll lock shared, so
+nothing slips in while a month is being finalized.
+
 **Overtime:** counted past the 9 h office day (first to last punch, 1 h lunch
 included, widened by an approved missed-punch fix), in whole hours rounded
 down, one quarter day per 2-hour band. 8:30 h is a full day with no cut; between
@@ -310,8 +332,8 @@ approves or declines it (with a reason) in **Payroll → Overtime**. They can
 also approve a day found in the punches straight away, without a claim. Nobody
 decides their own, and a manager only sees their reportees. One open claim per
 person per day; once a month's payroll is finalized its overtime can't be
-claimed or decided. Approvals after a draft was generated show a "regenerate"
-note on the run. The run lines, day breakdown and payslip show the overtime
+claimed or decided. Approvals after a draft was generated must be included by
+regenerating before the month can be finalized. The run lines, day breakdown and payslip show the overtime
 days and amount, and clicking a person in Payroll opens their pay and overtime
 history (managers: reportees, finalized months only).
 
@@ -425,7 +447,7 @@ can start first. If you change one, change the other repo too.
 | `leave_requests`, `leave_quotas`, `leave_person_quotas` | dashboard | dashboard |
 | `mbo_threads`, `mbo_entries` | dashboard | dashboard |
 | `punch_fixes` — approved missed-punch fixes (never written to `punches`) | dashboard | dashboard |
-| `payroll_salaries`, `payroll_recommendations`, `payroll_holidays`, `payroll_runs`, `payroll_lines` (reads `punches`, `leave_requests`, `punch_fixes`, `overtime_claims`) | dashboard | dashboard |
+| `payroll_salaries`, `payroll_recommendations`, `payroll_holidays`, `payroll_runs`, `payroll_lines`, `payroll_run_events` (reads `punches`, `leave_requests`, `punch_fixes`, `overtime_claims`) | dashboard | dashboard |
 | `overtime_claims` — overtime claims and approvals (reads `punches`, `punch_fixes`) | dashboard | dashboard |
 | `inventory_incharges`, `inventory_items`, `inventory_requests` — items, stock and item requests | dashboard | dashboard |
 

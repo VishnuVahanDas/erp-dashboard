@@ -8,6 +8,7 @@ import java.sql.Date;
 import java.sql.Time;
 import java.sql.Types;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -169,9 +170,15 @@ class OvertimeRepository {
                 .params(employeeId, managerId).query(Integer.class).optional().isPresent();
     }
 
-    /** Status of that month's payroll when finalized or paid; null when open, none, or no payroll yet. */
+    /**
+     * Status of that month's payroll when finalized or paid; null when open, none, or no payroll yet.
+     * Takes the month's payroll lock shared until the transaction ends, so the month can't be finalized
+     * between this check and the write (PayrollRepository.lockMonth takes it exclusive).
+     */
     String lockedPayroll(LocalDate monthStart) {
         if (!tableExists("payroll_runs")) return null;
+        db.sql("SELECT pg_advisory_xact_lock_shared(hashtextextended(:key, 0))")
+                .param("key", "payroll-run:" + YearMonth.from(monthStart)).query((rs, n) -> 1).single();
         return db.sql("SELECT status FROM payroll_runs WHERE month = ? AND status <> 'draft'")
                 .params(Date.valueOf(monthStart)).query(String.class).optional().orElse(null);
     }

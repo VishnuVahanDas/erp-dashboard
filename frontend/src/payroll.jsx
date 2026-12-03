@@ -191,6 +191,101 @@ function PaidDialog({ me, month, onClose, onDone }) {
   );
 }
 
+/** Director takes a finalized (not paid) month back to draft, with a reason kept in its history. */
+function ReopenDialog({ me, month, onClose, onDone }) {
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true); setError(null);
+    try { await call('POST', `/api/payroll/runs/${month}/reopen`, { reason }, me.token); onDone(`${monthLabel(month)} reopened as a draft`); }
+    catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Modal title="Reopen month" eyebrow={monthLabel(month)} onClose={onClose}>
+      <form className="person-form" onSubmit={submit}>
+        <p className="muted">The month goes back to <b>draft</b>. Employees and managers stop seeing its payslips until you
+          finalize it again, and missed-punch fixes, overtime and leave for the month can be decided again.
+          Regenerate after making changes, then finalize.</p>
+        <label className="field"><span>Why is it reopened?</span>
+          <textarea rows={3} maxLength={500} required value={reason} onChange={(e) => setReason(e.target.value)} autoFocus
+                    placeholder="e.g. Sick leave for 14 Nov was approved late." />
+        </label>
+        <small className="dim">Kept in the month's history with your name.</small>
+        {error && <div className="inline err">{error}</div>}
+        <div className="modal-actions">
+          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+          <button className="btn primary" disabled={busy || !reason.trim()}>{busy ? 'Reopening…' : 'Reopen'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+const PENDING_KIND = {
+  punch: ['Missed punch', 'Dashboard'],
+  overtime: ['Overtime', 'Payroll → Overtime'],
+  leave: ['Leave', 'Leave requests'],
+};
+const CHANGED_KIND = { punch: 'missed-punch fix', overtime: 'overtime', leave: 'leave', salary: 'salary' };
+const EVENT_LABEL = { finalized: 'Finalized', reopened: 'Reopened', paid: 'Marked paid' };
+const dayRange = (a, b) => (a === b ? fmtDay(a) : `${fmtDay(a)} – ${fmtDay(b)}`);
+
+/** Draft month, director: what blocks finalizing (pending, changed) and what only warns (missing punches). */
+function FinalizeChecks({ checks, onRegenerate, busy }) {
+  const { pending = [], changed = {}, missingPunches = [] } = checks;
+  const changedList = Object.entries(changed);
+  if (!pending.length && !changedList.length && !missingPunches.length)
+    return <div className="inline ok pay-check">Ready to finalize — no requests waiting and no missing punches this month.</div>;
+  return (
+    <div className="pay-checks">
+      {pending.length > 0 && (
+        <div className="inline err pay-check">
+          <b>{pending.length} request{pending.length === 1 ? '' : 's'} still waiting for a decision</b> — approve or reject
+          {pending.length === 1 ? ' it' : ' them'} before finalizing
+          ({[...new Set(pending.map((p) => PENDING_KIND[p.kind][1]))].join(', ')}).
+          <div className="table-wrap">
+            <table className="leave-table">
+              <thead><tr><th>Request</th><th>Person</th><th>Date</th><th>Details</th></tr></thead>
+              <tbody>
+                {pending.map((p) => (
+                  <tr key={`${p.kind}-${p.id}`}>
+                    <td>{PENDING_KIND[p.kind][0]}</td>
+                    <td>{p.name}</td>
+                    <td className="mono">{dayRange(p.from, p.to)}</td>
+                    <td><small className="reason" title={p.detail}>{p.detail}</small></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+      {changedList.length > 0 && (
+        <div className="inline pay-note pay-check">
+          Decided since this draft was generated: {changedList.map(([k, n]) => `${n} ${CHANGED_KIND[k]}`).join(', ')}.
+          Regenerate so the numbers include them.{' '}
+          <button className="btn ghost small" disabled={busy} onClick={onRegenerate}><Icon name="sync" size={14} />Regenerate</button>
+        </div>
+      )}
+      {missingPunches.length > 0 && (
+        <div className="inline pay-note pay-check">
+          <b>{missingPunches.length} day{missingPunches.length === 1 ? '' : 's'} with a missing punch</b> and no fix asked for —
+          those days count only from first to last punch. You can still finalize; ask the person to request a fix first if
+          the punch was forgotten.
+          <ul className="pay-missing">
+            {missingPunches.map((m) => (
+              <li key={`${m.accountId}-${m.day}`}><b>{m.name}</b> · {fmtDay(m.day)} · punches {m.punches.join(', ')}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ----------------------------------------------------------- run panel */
 
 /** Lines table for a month. editable = draft and director. */
@@ -241,6 +336,8 @@ function RunPanel({ me, isDirector, flash, setError, onPerson }) {
   const [days, setDays] = useState(null);
   const [correcting, setCorrecting] = useState(null);
   const [paying, setPaying] = useState(false);
+  const [reopening, setReopening] = useState(false);
+  const [checks, setChecks] = useState(null); // director: what blocks / warns before finalizing, and the history
 
   const loadRuns = useCallback(async () => {
     try {
@@ -259,6 +356,14 @@ function RunPanel({ me, isDirector, flash, setError, onPerson }) {
 
   const run = runs.find((r) => r.month === month);
   const status = run?.status;
+  const runKey = run ? `${run.status}-${run.generatedAt}-${run.finalizedAt}` : '';
+  useEffect(() => {
+    setChecks(null);
+    if (!isDirector || !runKey) return;
+    call('GET', `/api/payroll/runs/${month}/checks`, null, me.token).then(setChecks).catch((e) => setError(e.message));
+  }, [isDirector, me.token, month, runKey, setError]);
+  const blocked = !!checks && (checks.pending.length > 0 || Object.keys(checks.changed).length > 0);
+  const missing = checks?.missingPunches.length || 0;
   const reload = () => { loadRuns(); loadLines(); };
   const act = async (what, msg, confirmText) => {
     if (confirmText && !window.confirm(confirmText)) return;
@@ -290,11 +395,15 @@ function RunPanel({ me, isDirector, flash, setError, onPerson }) {
           </button>
         )}
         {isDirector && status === 'draft' && (
-          <button className="btn primary" disabled={busy || !lines.length}
-                  onClick={() => act('finalize', () => `${monthLabel(month)} finalized`, `Finalize ${monthLabel(month)}? The numbers are locked after this and employees can see their payslips.`)}>
+          <button className="btn primary" disabled={busy || !lines.length || !checks || blocked}
+                  title={blocked ? 'Clear the waiting requests (and regenerate) first' : undefined}
+                  onClick={() => act('finalize', () => `${monthLabel(month)} finalized`,
+                    `Finalize ${monthLabel(month)}? The numbers are locked after this and employees can see their payslips.`
+                    + (missing ? `\n\n${missing} day(s) still have a missing punch with no fix asked for.` : ''))}>
             <Icon name="approve" />Finalize
           </button>
         )}
+        {isDirector && status === 'finalized' && <button className="btn ghost" onClick={() => setReopening(true)}>Reopen</button>}
         {isDirector && status === 'finalized' && <button className="btn primary" onClick={() => setPaying(true)}>Mark paid</button>}
         {isDirector && lines.length > 0 && (
           <button className="btn ghost" onClick={() => downloadCsv(month, lines)} title="Download this month for the bank or accountant">
@@ -314,20 +423,36 @@ function RunPanel({ me, isDirector, flash, setError, onPerson }) {
         <Stat label="Net payout" value={money(sum('net'))} accent="cyan" icon="approve" foot={monthLabel(month)} />
       </div>
 
-      {isDirector && run?.overtimeChanged && (
-        <div className="inline pay-note">Overtime was approved after this draft was generated — regenerate to include it.</div>
+      {isDirector && run?.reopenedAt && (
+        <div className="inline pay-note">Reopened {fmtStamp(run.reopenedAt)} by {run.reopenedBy || '—'}: {run.reopenNote}</div>
+      )}
+      {isDirector && status === 'draft' && checks && (
+        <FinalizeChecks checks={checks} busy={busy}
+                        onRegenerate={() => act('generate', (r) => `${monthLabel(month)}: ${r.people} line(s) regenerated`)} />
       )}
       {status === 'draft' && <div className="inline pay-note">Draft — numbers update each time you regenerate (new punches, leave or holidays). Corrections are kept.</div>}
       {!isDirector && !runs.length
         ? <Empty title="No finalized months yet" hint="Your team's pay shows here once a director finalizes a month. To put someone on payroll, use My team." />
         : <LinesTable lines={lines} editable={isDirector && status === 'draft'} onDays={setDays} onCorrect={setCorrecting}
                       onPerson={onPerson} />}
+      {isDirector && checks?.history?.length > 0 && (
+        <details className="pay-history">
+          <summary>History of {monthLabel(month)}</summary>
+          <ul>
+            {checks.history.map((e, i) => (
+              <li key={i}><b>{EVENT_LABEL[e.action]}</b> {fmtStamp(e.at)} by {e.by || '—'}{e.note ? ` — ${e.note}` : ''}</li>
+            ))}
+          </ul>
+        </details>
+      )}
     </section>
 
     {days && <DaysDialog me={me} line={days} onClose={() => setDays(null)} />}
     {correcting && <CorrectionDialog me={me} line={correcting} onClose={() => setCorrecting(null)}
                                      onDone={(m) => { setCorrecting(null); flash(m); loadLines(); }} />}
     {paying && <PaidDialog me={me} month={month} onClose={() => setPaying(false)} onDone={(m) => { setPaying(false); flash(m); reload(); }} />}
+    {reopening && <ReopenDialog me={me} month={month} onClose={() => setReopening(false)}
+                                onDone={(m) => { setReopening(false); flash(m); reload(); }} />}
   </>);
 }
 

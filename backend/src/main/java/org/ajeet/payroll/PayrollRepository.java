@@ -5,12 +5,14 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import java.sql.Date;
+import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -99,6 +101,17 @@ class PayrollRepository {
         // approved overtime paid in the month: net = gross - cut + ot_pay
         db.sql("ALTER TABLE payroll_lines ADD COLUMN IF NOT EXISTS ot_days NUMERIC(6,2) NOT NULL DEFAULT 0").update();
         db.sql("ALTER TABLE payroll_lines ADD COLUMN IF NOT EXISTS ot_pay NUMERIC(12,2) NOT NULL DEFAULT 0").update();
+        // append-only history of a run: finalized, reopened (back to draft, with the reason), paid
+        db.sql("""
+                CREATE TABLE IF NOT EXISTS payroll_run_events (
+                    id         BIGSERIAL PRIMARY KEY,
+                    month      DATE NOT NULL REFERENCES payroll_runs(month) ON DELETE CASCADE,
+                    action     TEXT NOT NULL CHECK (action IN ('finalized','reopened','paid')),
+                    account_id BIGINT REFERENCES accounts(id) ON DELETE SET NULL,
+                    note       TEXT NOT NULL DEFAULT '',
+                    at         TIMESTAMPTZ NOT NULL DEFAULT now()
+                )""").update();
+        db.sql("CREATE INDEX IF NOT EXISTS payroll_run_events_month ON payroll_run_events (month, at)").update();
     }
 
     private static final String TEAM_SCOPE = """
@@ -268,14 +281,19 @@ class PayrollRepository {
                      ),
                             (SELECT COALESCE(SUM(net), 0) FROM payroll_lines l WHERE l.month = r.month""" + lineScope + """
                      ), """ + otChanged + """
-
+                     ,
+                            (EXTRACT(EPOCH FROM e.at) * 1000)::bigint, COALESCE(NULLIF(ea.full_name,''), ea.email), e.note
                      FROM payroll_runs r
                      LEFT JOIN accounts f ON f.id = r.finalized_by
+                     LEFT JOIN LATERAL (SELECT * FROM payroll_run_events x WHERE x.month = r.month AND x.action = 'reopened'
+                                        ORDER BY x.at DESC, x.id DESC LIMIT 1) e ON""" + (managerId == null ? " true" : " false") + """
+
+                     LEFT JOIN accounts ea ON ea.id = e.account_id
                      """ + (managerId != null ? "WHERE r.status <> 'draft' " : "") + "ORDER BY r.month DESC");
         if (managerId != null) q = q.params(managerId, managerId, managerId, managerId);
         return q.query((rs, n) -> new PayrollService.Run(rs.getString(1), rs.getString(2), rs.getLong(3),
                 (Long) rs.getObject(4), rs.getString(5), rs.getString(6), rs.getInt(7), rs.getDouble(8),
-                rs.getBoolean(9))).list();
+                rs.getBoolean(9), (Long) rs.getObject(10), rs.getString(11), rs.getString(12))).list();
     }
 
     /** Lines matching where (positional ? params), newest month first, then by name. */
@@ -482,6 +500,133 @@ class PayrollRepository {
     void markPaid(YearMonth ym, LocalDate paidOn) {
         db.sql("UPDATE payroll_runs SET status = 'paid', paid_on = ? WHERE month = ? AND status = 'finalized'")
                 .params(Date.valueOf(paidOn), Date.valueOf(ym.atDay(1))).update();
+    }
+
+    /** Finalized -> draft; who finalized it is cleared (the history keeps it). 0 = it wasn't finalized. */
+    int reopen(YearMonth ym) {
+        return db.sql("""
+                        UPDATE payroll_runs SET status = 'draft', finalized_at = NULL, finalized_by = NULL
+                        WHERE month = ? AND status = 'finalized'""")
+                .params(Date.valueOf(ym.atDay(1))).update();
+    }
+
+    /** Appends to the run's history (never updated or deleted). */
+    void addEvent(YearMonth ym, String action, long by, String note) {
+        db.sql("INSERT INTO payroll_run_events (month, action, account_id, note) VALUES (?, ?, ?, ?)")
+                .params(Date.valueOf(ym.atDay(1)), action, by, note).update();
+    }
+
+    List<PayrollService.RunEvent> events(YearMonth ym) {
+        return db.sql("""
+                        SELECT e.action, COALESCE(NULLIF(a.full_name,''), a.email), e.note,
+                               (EXTRACT(EPOCH FROM e.at) * 1000)::bigint
+                        FROM payroll_run_events e LEFT JOIN accounts a ON a.id = e.account_id
+                        WHERE e.month = ? ORDER BY e.at DESC, e.id DESC""")
+                .params(Date.valueOf(ym.atDay(1)))
+                .query((rs, n) -> new PayrollService.RunEvent(rs.getString(1), rs.getString(2), rs.getString(3), rs.getLong(4)))
+                .list();
+    }
+
+    // -------------------------------------------------------- before finalize
+
+    /** People with a line in the month (whose requests matter for it). */
+    private static final String IN_RUN = " IN (SELECT account_id FROM payroll_lines WHERE month = :month)";
+
+    /**
+     * Requests still waiting for a decision that touch the month, for people in its run:
+     * missed-punch fixes, overtime claims and leave. Oldest first.
+     */
+    List<PayrollService.PendingRequest> pendingRequests(YearMonth ym) {
+        List<String> parts = new ArrayList<>();
+        if (tableExists("punch_fixes")) parts.add("""
+                SELECT 'punch', f.id, f.account_id, f.day, f.day,
+                       to_char(f.in_time, 'HH24:MI') || '-' || to_char(f.out_time, 'HH24:MI') || ' · ' || f.reason
+                FROM punch_fixes f
+                WHERE f.status = 'pending' AND f.day BETWEEN :first AND :last AND f.account_id """ + IN_RUN);
+        if (tableExists("overtime_claims")) parts.add("""
+                SELECT 'overtime', o.id, o.account_id, o.day, o.day,
+                       trim(to_char(o.days, 'FM990.99')) || ' day · ' || o.reason
+                FROM overtime_claims o
+                WHERE o.status = 'pending' AND o.day BETWEEN :first AND :last AND o.account_id """ + IN_RUN);
+        parts.add("""
+                SELECT 'leave', l.id, l.account_id, l.from_date, l.to_date,
+                       l.category || ' · ' || trim(to_char(l.days, 'FM990.99')) || ' day(s) · ' || l.reason
+                FROM leave_requests l
+                WHERE l.status = 'pending' AND l.from_date <= :last AND l.to_date >= :first AND l.account_id """ + IN_RUN);
+        return db.sql("SELECT p.*, COALESCE(NULLIF(a.full_name,''), a.email) FROM ("
+                        + String.join(" UNION ALL ", parts)
+                        + ") p(kind, id, account_id, d_from, d_to, detail) JOIN accounts a ON a.id = p.account_id"
+                        + " ORDER BY p.d_from, 7, p.kind")
+                .param("month", Date.valueOf(ym.atDay(1)))
+                .param("first", Date.valueOf(ym.atDay(1))).param("last", Date.valueOf(ym.atEndOfMonth()))
+                .query((rs, n) -> new PayrollService.PendingRequest(rs.getString(1), rs.getLong(2), rs.getLong(3),
+                        rs.getString(7), rs.getDate(4).toLocalDate().toString(), rs.getDate(5).toLocalDate().toString(),
+                        rs.getString(6)))
+                .list();
+    }
+
+    /**
+     * Past days in the month where someone in the run has an odd number of device punches (an in
+     * without an out) and no fix waiting or approved: the day only counts from first to last punch.
+     */
+    List<PayrollService.MissingPunch> missingPunches(YearMonth ym) {
+        String noFix = tableExists("punch_fixes") ? """
+                  AND NOT EXISTS (SELECT 1 FROM punch_fixes f WHERE f.account_id = a.id
+                                  AND f.day = p.punch_time::date AND f.status IN ('pending','approved'))
+                """ : "";
+        return db.sql("""
+                        SELECT a.id, COALESCE(NULLIF(a.full_name,''), a.email), p.punch_time::date,
+                               array_agg(to_char(p.punch_time, 'HH24:MI') ORDER BY p.punch_time)
+                        FROM payroll_lines l
+                        JOIN accounts a ON a.id = l.account_id
+                        JOIN punches p ON p.enroll_number = a.enroll_number
+                        WHERE l.month = :month AND p.punch_time >= :first AND p.punch_time < :next
+                          AND p.punch_time < current_date
+                        """ + noFix + """
+                        GROUP BY 1, 2, 3 HAVING count(*) % 2 = 1
+                        ORDER BY 3, 2""")
+                .param("month", Date.valueOf(ym.atDay(1)))
+                .param("first", Date.valueOf(ym.atDay(1))).param("next", Date.valueOf(ym.plusMonths(1).atDay(1)))
+                .query((rs, n) -> new PayrollService.MissingPunch(rs.getLong(1), rs.getString(2),
+                        rs.getDate(3).toLocalDate().toString(), List.of((String[]) rs.getArray(4).getArray())))
+                .list();
+    }
+
+    /**
+     * What changed since the draft was generated and would change its numbers, as kind -> count:
+     * fixes / overtime approved, leave approved or cancelled after approval, salaries approved.
+     * Empty when nothing did (or there's no run).
+     */
+    Map<String, Integer> changedSinceGenerated(YearMonth ym) {
+        Map<String, Integer> out = new LinkedHashMap<>();
+        Timestamp gen = db.sql("SELECT generated_at FROM payroll_runs WHERE month = ?").params(Date.valueOf(ym.atDay(1)))
+                .query(Timestamp.class).optional().orElse(null);
+        if (gen == null) return out;
+        Date first = Date.valueOf(ym.atDay(1)), last = Date.valueOf(ym.atEndOfMonth());
+        if (tableExists("punch_fixes"))
+            out.put("punch", count("""
+                    SELECT count(*) FROM punch_fixes WHERE status = 'approved' AND decided_at > :gen
+                      AND day BETWEEN :first AND :last AND account_id """ + IN_RUN, gen, first, last, ym));
+        if (tableExists("overtime_claims"))
+            out.put("overtime", count("""
+                    SELECT count(*) FROM overtime_claims WHERE status = 'approved' AND decided_at > :gen
+                      AND day BETWEEN :first AND :last AND account_id """ + IN_RUN, gen, first, last, ym));
+        out.put("leave", count("""
+                SELECT count(*) FROM leave_requests
+                WHERE ((status = 'approved' AND decided_at > :gen)
+                       OR (status = 'cancelled' AND decided_at IS NOT NULL AND cancelled_at > :gen))
+                  AND from_date <= :last AND to_date >= :first AND account_id """ + IN_RUN, gen, first, last, ym));
+        out.put("salary", count("""
+                SELECT count(*) FROM payroll_salaries
+                WHERE status = 'approved' AND decided_at > :gen AND effective_from <= :last""", gen, first, last, ym));
+        out.values().removeIf(v -> v == 0);
+        return out;
+    }
+
+    private int count(String sql, Timestamp gen, Date first, Date last, YearMonth ym) {
+        Integer n = db.sql(sql).param("gen", gen).param("first", first).param("last", last)
+                .param("month", Date.valueOf(ym.atDay(1))).query(Integer.class).single();
+        return n == null ? 0 : n;
     }
 
     // --------------------------------------------------------------- helpers

@@ -4,6 +4,7 @@ import org.ajeet.auth.AuthService;
 import org.ajeet.web.Forbidden;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalDate;
@@ -118,6 +119,7 @@ public class OvertimeService {
     // ---------------------------------------------------------------- writes
 
     /** The employee claims one past day; the overtime is worked out from their punches. */
+    @Transactional(rollbackFor = Exception.class)
     public long request(AuthService.Account who, String day, String reason) {
         LocalDate d = pastDay(day);
         String r = note(reason, "reason");
@@ -138,6 +140,7 @@ public class OvertimeService {
      * needs a reason. Approving works the overtime out again from the punches
      * as they are now, so a punch fix approved since the claim counts.
      */
+    @Transactional(rollbackFor = Exception.class)
     public void decide(AuthService.Account who, long id, boolean approve, String note) {
         Claim c = require(id);
         if (!canApprove(who, c.accountId()))
@@ -157,6 +160,7 @@ public class OvertimeService {
     }
 
     /** A director or the person's manager approves a day without waiting for a claim. */
+    @Transactional(rollbackFor = Exception.class)
     public long grant(AuthService.Account who, long accountId, String day, String note) {
         if (!canApprove(who, accountId))
             throw new Forbidden(accountId == who.id() ? "you can't approve your own overtime"
@@ -206,7 +210,7 @@ public class OvertimeService {
         return who.has(AuthService.MANAGER) && repo.reportsTo(accountId, who.id());
     }
 
-    /** Refuses a day whose month's payroll is finalized or paid. */
+    /** Refuses a day whose month's payroll is finalized or paid; holds that month's payroll lock (shared) until the transaction ends. */
     private void requireOpenMonth(LocalDate d) {
         String locked = repo.lockedPayroll(d.withDayOfMonth(1));
         if (locked != null)

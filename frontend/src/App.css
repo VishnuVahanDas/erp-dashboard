@@ -832,6 +832,18 @@ tr.month-row span { font-size: 12px; color: var(--muted); }
 .pay-propose > span:last-child b { color: var(--cyan); }
 .pay-sections .nav-count { margin-left: 6px; }
 .pay-foot { margin-top: 8px; font-size: 12px; }
+/* before finalizing: blocking requests, changes since generated, missing-punch warnings */
+.pay-checks { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+.pay-checks .pay-note { margin-bottom: 0; }
+.pay-check.ok { margin-bottom: 14px; }
+.pay-check .table-wrap { margin-top: 10px; background: var(--panel-solid); border-radius: 8px; }
+.pay-check .table-wrap td, .pay-check .table-wrap th { color: var(--text); }
+.pay-check .btn.small { margin-left: 6px; vertical-align: middle; }
+.pay-missing { margin: 8px 0 0; padding-left: 18px; max-height: 180px; overflow: auto; }
+.pay-missing li { margin: 2px 0; }
+.pay-history { margin-top: 14px; font-size: 13px; color: var(--muted); }
+.pay-history summary { cursor: pointer; }
+.pay-history ul { margin: 6px 0 0; padding-left: 18px; }
 .pay-sub { font-size: 12px; color: var(--muted); margin: 4px 0 8px; text-transform: uppercase; letter-spacing: 0.08em; }
 button.link.who { text-align: left; color: inherit; font: inherit; }
 button.link.who:hover > span { color: var(--cyan); }

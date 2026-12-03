@@ -6,6 +6,7 @@ import org.springframework.stereotype.Repository;
 
 import java.sql.Date;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -245,5 +246,24 @@ class LeaveRepository {
 
     void deletePersonQuota(long accountId, String category) {
         db.sql("DELETE FROM leave_person_quotas WHERE account_id = ? AND category = ?").params(accountId, category).update();
+    }
+
+    /**
+     * The first month in [from, to] whose payroll is finalized or paid, as "2026-11 is finalized";
+     * null when every month is open (or there's no payroll yet). Takes each month's payroll lock
+     * shared, oldest first, until the transaction ends, so none is finalized before the write
+     * (PayrollRepository.lockMonth takes it exclusive).
+     */
+    String lockedPayroll(LocalDate from, LocalDate to) {
+        if (!Boolean.TRUE.equals(db.sql("SELECT to_regclass('payroll_runs') IS NOT NULL").query(Boolean.class).single()))
+            return null;
+        for (YearMonth m = YearMonth.from(from); !m.isAfter(YearMonth.from(to)); m = m.plusMonths(1)) {
+            db.sql("SELECT pg_advisory_xact_lock_shared(hashtextextended(:key, 0))")
+                    .param("key", "payroll-run:" + m).query((rs, n) -> 1).single();
+            String s = db.sql("SELECT status FROM payroll_runs WHERE month = ? AND status <> 'draft'")
+                    .params(Date.valueOf(m.atDay(1))).query(String.class).optional().orElse(null);
+            if (s != null) return m + " is " + s;
+        }
+        return null;
     }
 }

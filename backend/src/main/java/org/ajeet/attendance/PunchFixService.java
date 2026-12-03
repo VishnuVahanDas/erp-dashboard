@@ -4,6 +4,7 @@ import org.ajeet.auth.AuthService;
 import org.ajeet.web.Forbidden;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalDate;
@@ -90,6 +91,8 @@ public class PunchFixService {
 
     // ---------------------------------------------------------------- writes
 
+    /** In a transaction so the month's payroll lock (see requireOpenMonth) holds until the insert. */
+    @Transactional(rollbackFor = Exception.class)
     public long request(AuthService.Account who, String day, String in, String out, String reason) {
         LocalDate d = date(day);
         if (!d.isBefore(repo.today())) throw new IllegalArgumentException("you can only fix a day that's already over");
@@ -116,6 +119,7 @@ public class PunchFixService {
     }
 
     /** A director or one of the person's managers (never their own); reject needs a reason. */
+    @Transactional(rollbackFor = Exception.class)
     public void decide(AuthService.Account who, long id, boolean approve, String note) {
         PunchFix f = require(id);
         if (!canApprove(who, f.accountId()))
@@ -137,7 +141,10 @@ public class PunchFixService {
         return repo.reportsTo(accountId, who.id());
     }
 
-    /** Refuses a day whose month's payroll is finalized or paid (payroll may not exist yet). */
+    /**
+     * Refuses a day whose month's payroll is finalized or paid (payroll may not exist yet). Holds the
+     * month's payroll lock (shared) for the rest of the transaction, so the month isn't finalized meanwhile.
+     */
     private void requireOpenMonth(LocalDate d) {
         String locked = repo.lockedPayroll(d.withDayOfMonth(1));
         if (locked != null)
