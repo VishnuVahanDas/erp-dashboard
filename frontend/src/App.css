@@ -1024,3 +1024,98 @@ button.link.who:hover > span { color: var(--cyan); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ------------------------------------------------------------- org chart */
+.org-panel { overflow: visible; }
+.org-search { position: relative; flex: 1; min-width: 220px; max-width: 420px; }
+.org-search .search { max-width: none; }
+.org-hits {
+  position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; right: 0; margin: 0; padding: 6px; list-style: none;
+  background: var(--panel-solid); border: 1px solid var(--line-strong); border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+.org-hits li.dim { padding: 10px; font-size: 13px; }
+.org-hits button {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border: 0; border-radius: 8px;
+  background: none; color: var(--text); text-align: left; cursor: pointer;
+}
+.org-hits button:hover, .org-hits button:focus-visible { background: var(--cyan-soft); outline: none; }
+.org-hits span { display: flex; flex-direction: column; min-width: 0; }
+.org-hits small { color: var(--muted); font-size: 12px; }
+.org-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.org-caption { margin: -4px 0 14px; font-size: 13px; }
+
+/* the chart scrolls sideways when a team is wider than the screen */
+.org-chart { overflow-x: auto; padding: 8px 4px 16px; --org-link: var(--line-strong); }
+/* rows above and the tree share one width, so every row is centred on the same axis */
+.org-canvas { width: max-content; min-width: 100%; }
+
+/* managers above: one centred row per level, a line down to the next */
+.org-level { display: flex; justify-content: center; gap: 12px; position: relative; padding-bottom: 24px; }
+.org-level::after {
+  content: ''; position: absolute; bottom: 0; left: 50%; height: 24px; border-left: 2px solid var(--org-link);
+}
+
+/* focus, peers and teams: a tree with connector lines */
+.org-tree, .org-tree ul { display: flex; justify-content: center; margin: 0; padding: 22px 0 0; position: relative; list-style: none; }
+/* the top list hangs straight off the managers row's line; nested teams draw their own */
+.org-tree { padding-top: 0; }
+.org-tree li {
+  display: flex; flex-direction: column; align-items: center; position: relative; padding: 22px 6px 0;
+}
+.org-tree li::before, .org-tree li::after {
+  content: ''; position: absolute; top: 0; right: 50%; width: 50%; height: 22px; border-top: 2px solid var(--org-link);
+}
+.org-tree li::after { right: auto; left: 50%; border-left: 2px solid var(--org-link); }
+.org-tree li:only-child::before, .org-tree li:only-child::after { display: none; }
+.org-tree li:only-child { padding-top: 0; }
+.org-tree li:first-child::before, .org-tree li:last-child::after { border: 0 none; }
+.org-tree li:last-child::before { border-right: 2px solid var(--org-link); border-radius: 0 8px 0 0; }
+.org-tree li:first-child::after { border-radius: 8px 0 0 0; }
+.org-tree ul::before {
+  content: ''; position: absolute; top: 0; left: 50%; height: 22px; border-left: 2px solid var(--org-link);
+}
+.org-tree.root > li { padding-top: 0; }
+.org-tree.root > li::before, .org-tree.root > li::after { display: none; }
+.org-more { justify-content: center; padding-top: 34px !important; }
+
+.org-card {
+  display: flex; gap: 10px; align-items: flex-start; width: 210px; padding: 12px; text-align: left;
+  border: 1px solid var(--line-strong); border-radius: 14px; background: var(--panel-solid); color: var(--text);
+  cursor: pointer; font: inherit; transition: border-color .15s, transform .15s, box-shadow .15s;
+}
+.org-card:hover, .org-card:focus-visible { border-color: var(--cyan); transform: translateY(-1px); outline: none; }
+.org-card.me { border-style: dashed; border-color: rgba(var(--cyan-rgb), 0.6); }
+.org-card.focus {
+  border: 2px solid var(--cyan); padding: 11px; cursor: default; transform: none;
+  box-shadow: 0 0 0 4px var(--cyan-soft), 0 10px 26px rgba(0, 0, 0, 0.25);
+}
+.org-card-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.org-card-body b { font-size: 14px; overflow-wrap: anywhere; }
+.org-card-body b em { font-style: normal; font-weight: 500; color: var(--cyan); }
+.org-card-body > span { font-size: 12.5px; overflow-wrap: anywhere; }
+.org-card-body small { font-size: 11.5px; color: var(--muted); }
+.org-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.org-tags i {
+  font-style: normal; font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+  background: rgba(var(--tint-rgb), 0.06); color: var(--muted);
+}
+.org-tags .org-role.Director { background: var(--saffron-soft); color: var(--saffron); }
+.org-tags .org-role.Manager { background: rgba(var(--blue-rgb), 0.14); color: var(--blue); }
+.org-tags .org-project { background: var(--cyan-soft); color: var(--cyan); }
+
+.org-toggle {
+  display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; padding: 3px 10px; font-size: 11.5px; font-weight: 600;
+  border: 1px solid var(--line-strong); border-radius: 999px; background: var(--panel-solid); color: var(--muted); cursor: pointer;
+}
+.org-toggle:hover, .org-toggle:focus-visible { color: var(--cyan); border-color: var(--cyan); outline: none; }
+.org-toggle .chev { display: inline-block; transform: rotate(-90deg); transition: transform .15s; }
+.org-toggle.open .chev { transform: none; }
+.org-toggle.open { color: var(--cyan); }
+
+.org-unassigned { display: flex; flex-wrap: wrap; gap: 12px; }
+
+@media (max-width: 560px) {
+  .org-card { width: 170px; }
+  .org-search { max-width: none; }
+}

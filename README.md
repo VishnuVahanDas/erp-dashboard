@@ -19,6 +19,7 @@ web-dashboard/
 │       ├── web/                            CORS, session parameter, role guard, errors -> {"error"}, 404
 │       ├── notify/NotificationController.java  the bell: /notifications
 │       ├── auth/{Auth,People}Controller.java, AuthService.java, AuthRepository.java  accounts, roles, sessions
+│       ├── orgchart/OrgChart{Controller,Service,Repository}.java  the org chart (read-only, everyone)
 │       ├── attendance/Attendance{Controller,Service,Repository}.java  punches + device users, read side
 │       ├── attendance/PunchFix{Controller,Service,Repository}.java  missed-punch requests and approved fixes
 │       ├── sync/SyncController.java        Spring controller: /status, device sync
@@ -115,7 +116,7 @@ There is no self sign-up. Accounts are created inside the portal:
 
 | Role     | Can do |
 | -------- | ------ |
-| Director | See everyone's attendance; add anyone as director / manager / employee; edit anyone's details (name, email, employee ID, PAN), roles, reporting lines, device link and status; reset passwords; run device sync. All directors have equal access. Directors report to nobody (no reporting manager). |
+| Director | See everyone's attendance; add anyone as director / manager / employee; edit anyone's details (name, email, employee ID, PAN, designation), roles, reporting lines, device link and status; reset passwords; run device sync. All directors have equal access. Directors report to nobody (no reporting manager). |
 | Manager  | See attendance of the people who report to them; add **employees** only (must name at least one reporting manager); set a reportee's personal leave quota. |
 | Employee | See their own attendance. Every account is an employee. |
 | Inventory in-charge | Not a role but a list a director keeps (**Inventory → Inventory in-charges**); any account can be on it. Keeps the items and stock and approves or declines item requests (never their own). |
@@ -138,6 +139,25 @@ director can't be demoted or disabled. `ADMIN_EMAIL` / `ADMIN_PASSWORD` seed the
 when no active director exists; on first start, old `admin` accounts become
 directors and old pending/rejected sign-ups become `disabled`.
 
+Each person can also have a **designation** (job title, e.g. `Flight Engineer`,
+up to 80 characters, optional). Directors set it when adding or editing
+someone; managers can set it on the employees they add.
+
+### Org chart
+
+**Org chart** in the sidebar, for every role. It opens centred on you: your
+managers up to the directors above, your peers (everyone under the same
+managers) beside you, and your team below. Click any card to centre the chart
+on that person, so anyone can walk the whole organisation one person at a time.
+Each card's **Team · N** button opens or closes that person's team in place
+(there is no "expand all"). Use the search box to find a person by name, employee ID or
+designation. Someone who reports to several managers sits under each of them,
+tagged with the project. Directors sit side by side at the top. Disabled
+accounts are left out. Only directors see the **No reporting manager** list
+(active non-directors with no active manager), so they can fix those people in
+People. Cards show name, designation, employee ID, Director/Manager tag and
+team size, never email or PAN.
+
 | Method | Path | Who | Body / result |
 | ------ | ---- | --- | ------------- |
 | POST | `/api/auth/login` | anyone | `{email, password}` → account + `roles` + `token` |
@@ -154,11 +174,12 @@ directors and old pending/rejected sign-ups become `disabled`.
 | GET  | `/api/attendance/person/{accountId}?month=YYYY-MM` | director (anyone), manager (reportees) | one person's punches that month (+ approved fixes) + `linked`; for the People details |
 | GET  | `/api/attendance/today`, `/all` | director | everyone's punches (`/all` + approved fixes) |
 | GET  | `/api/team` | manager | reportees (one row per project line) |
-| GET  | `/api/people` | director | everyone + roles + `reportsTo` + `employeeCode` + `pan` |
+| GET  | `/api/people` | director | everyone + roles + `reportsTo` + `employeeCode` + `pan` + `designation` |
 | GET  | `/api/people/options` | director, manager | pickable managers + unlinked device users |
-| POST | `/api/people` | director, manager | `{email, name, password, enrollNumber?, roles?, reportsTo: [{managerId, project?}], employeeCode?, pan?}` (employee ID / PAN: directors only) |
-| PUT  | `/api/people/{id}` | director | `{email?, name?, enrollNumber, roles?, status?, reportsTo?, employeeCode?, pan?}` (missing `enrollNumber` unlinks; other missing fields keep their value) |
+| POST | `/api/people` | director, manager | `{email, name, password, enrollNumber?, roles?, reportsTo: [{managerId, project?}], employeeCode?, pan?, designation?}` (employee ID / PAN: directors only) |
+| PUT  | `/api/people/{id}` | director | `{email?, name?, enrollNumber, roles?, status?, reportsTo?, employeeCode?, pan?, designation?}` (missing `enrollNumber` unlinks; other missing fields keep their value) |
 | POST | `/api/people/{id}/password` | director | `{password}`; signs them out |
+| GET  | `/api/org-chart` | signed in | active people: `{id, name, employeeCode, designation, roles, managers: [{managerId, project}]}` (lines between active accounts only; no email or PAN) |
 | POST | `/api/sync` | director | `{since?}` → queues a sync for the agent, waits up to 25 s (`202` if still running) |
 | GET  | `/api/sync/status` | director | agent `online`, host, last sync, last error |
 | GET  | `/api/leave/my` | signed in | own requests + this year's `balance` per category |

@@ -43,6 +43,8 @@ class AuthRepository {
                 CREATE UNIQUE INDEX IF NOT EXISTS accounts_employee_code_key
                 ON accounts (lower(employee_code)) WHERE employee_code <> ''""").update();
         db.sql("CREATE UNIQUE INDEX IF NOT EXISTS accounts_pan_key ON accounts (pan) WHERE pan <> ''").update();
+        // job title shown on the org chart ('' = not set)
+        db.sql("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS designation TEXT NOT NULL DEFAULT ''").update();
         db.sql("""
                 CREATE TABLE IF NOT EXISTS account_roles (
                     account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -112,7 +114,7 @@ class AuthRepository {
                        a.enroll_number, a.status,
                        COALESCE((SELECT string_agg(r.role, ',') FROM account_roles r
                                  WHERE r.account_id = a.id), ''),
-                       a.employee_code
+                       a.employee_code, a.designation
                 FROM accounts a LEFT JOIN users u ON u.enroll_number = a.enroll_number
                 """ + " WHERE " + where + " ORDER BY a.id");
         if (param != null) q = q.params(param);
@@ -120,7 +122,7 @@ class AuthRepository {
             Set<String> held = Set.of(rs.getString(6).split(","));
             List<String> roles = AuthService.ROLES.stream().filter(held::contains).toList();
             return new AuthService.Account(rs.getLong(1), rs.getString(2), rs.getString(3), roles,
-                    (Integer) rs.getObject(4), rs.getString(5), rs.getString(7));
+                    (Integer) rs.getObject(4), rs.getString(5), rs.getString(7), rs.getString(8));
         }).list();
     }
 
@@ -128,7 +130,7 @@ class AuthRepository {
     List<AuthService.TeamMember> team(long managerId) {
         return db.sql("""
                         SELECT a.id, a.email, COALESCE(NULLIF(a.full_name,''), u.name, ''),
-                               a.enroll_number, a.status, l.project, a.employee_code
+                               a.enroll_number, a.status, l.project, a.employee_code, a.designation
                         FROM reporting_lines l
                         JOIN accounts a ON a.id = l.employee_id
                         LEFT JOIN users u ON u.enroll_number = a.enroll_number
@@ -136,7 +138,7 @@ class AuthRepository {
                         ORDER BY 3, a.email, l.project""")
                 .params(managerId)
                 .query((rs, n) -> new AuthService.TeamMember(rs.getLong(1), rs.getString(2), rs.getString(3),
-                        (Integer) rs.getObject(4), rs.getString(5), rs.getString(6), rs.getString(7)))
+                        (Integer) rs.getObject(4), rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8)))
                 .list();
     }
 
@@ -233,24 +235,25 @@ class AuthRepository {
 
     /** Throws DuplicateKeyException when the email is taken. legacyRole: admin | employee (old column). */
     long insertAccount(String email, String hash, String name, Integer enroll, long createdBy, String legacyRole,
-                       String employeeCode, String pan) {
+                       String employeeCode, String pan, String designation) {
         return db.sql("""
                         INSERT INTO accounts (email, password_hash, full_name, enroll_number, status, created_by, role,
-                                              employee_code, pan)
-                        VALUES (:email, :hash, :name, :enroll, 'active', :by, :role, :code, :pan) RETURNING id""")
+                                              employee_code, pan, designation)
+                        VALUES (:email, :hash, :name, :enroll, 'active', :by, :role, :code, :pan, :designation) RETURNING id""")
                 .param("email", email).param("hash", hash).param("name", name)
-                .param("code", employeeCode).param("pan", pan)
+                .param("code", employeeCode).param("pan", pan).param("designation", designation)
                 .param("enroll", enroll, java.sql.Types.INTEGER)
                 .param("by", createdBy).param("role", legacyRole)
                 .query(Long.class).single();
     }
 
     void updateAccount(long id, String email, String name, Integer enroll, String status, String legacyRole,
-                       String employeeCode, String pan) {
+                       String employeeCode, String pan, String designation) {
         db.sql("""
                         UPDATE accounts SET email = :email, full_name = :name, enroll_number = :enroll, status = :status,
-                                            role = :role, employee_code = :code, pan = :pan WHERE id = :id""")
-                .param("email", email).param("code", employeeCode).param("pan", pan)
+                                            role = :role, employee_code = :code, pan = :pan,
+                                            designation = :designation WHERE id = :id""")
+                .param("email", email).param("code", employeeCode).param("pan", pan).param("designation", designation)
                 .param("name", name).param("enroll", enroll, java.sql.Types.INTEGER)
                 .param("status", status).param("role", legacyRole).param("id", id)
                 .update();

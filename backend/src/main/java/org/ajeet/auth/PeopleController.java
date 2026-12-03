@@ -91,7 +91,7 @@ class PeopleController {
     /**
      * Body -> PersonInput. On edit (create=false), a missing enrollNumber
      * unlinks the device user. Absent email/name/roles/status/reportsTo/
-     * employeeCode/pan keep their current values.
+     * employeeCode/pan/designation keep their current values.
      */
     private static AuthService.PersonInput personInput(JsonNode b, boolean create) {
         Set<String> roles = null;
@@ -122,6 +122,7 @@ class PeopleController {
                 b.has("status") ? b.path("status").asString() : null,
                 lines,
                 b.has("employeeCode") ? b.path("employeeCode").asString("") : null,
-                b.has("pan") ? b.path("pan").asString("") : null);
+                b.has("pan") ? b.path("pan").asString("") : null,
+                b.has("designation") ? b.path("designation").asString("") : null);
     }
 }
