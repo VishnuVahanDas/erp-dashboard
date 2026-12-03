@@ -141,7 +141,9 @@ directors and old pending/rejected sign-ups become `disabled`.
 
 Each person can also have a **designation** (job title, e.g. `Flight Engineer`,
 up to 80 characters, optional). Directors set it when adding or editing
-someone; managers can set it on the employees they add.
+someone (the pencil in People → Everyone, or **Edit details** on a person's
+details card, e.g. from People → Teams); managers can set it on the employees
+they add.
 
 ### Org chart
 

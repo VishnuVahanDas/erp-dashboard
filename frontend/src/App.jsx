@@ -970,7 +970,8 @@ function OpsView({ me, ctx, scope }) {
       )}
 
       {viewing && <PersonDialog me={me} person={viewing} leaves={leaves} balanceOf={leaveBalanceOf} mbos={mbos}
-                                onLeaveChanged={loadLeave} onClose={() => setViewing(null)} />}
+                                onLeaveChanged={loadLeave} onClose={() => setViewing(null)}
+                                onEdit={isDirector ? () => { setEditing(viewing); setViewing(null); } : undefined} />}
 
       {tab === 'leave' && <OpsLeave me={me} isDirector={isDirector} requests={leaves} balanceOf={leaveBalanceOf} reload={loadLeave} />}
       {tab === 'mbo' && <OpsMbo me={me} isDirector={isDirector} threads={mbos} people={people} reload={loadMbo} />}

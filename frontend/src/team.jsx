@@ -237,7 +237,7 @@ function Payroll({ me, person }) {
  * parent already loaded (scoped to the viewer); attendance and payroll are
  * fetched here through scoped endpoints.
  */
-export function PersonDialog({ me, person, leaves, balanceOf, mbos, onLeaveChanged, onClose }) {
+export function PersonDialog({ me, person, leaves, balanceOf, mbos, onLeaveChanged, onClose, onEdit }) {
   const year = new Date().getFullYear();
   const balance = balanceOf ? balanceOf(person.id, year) : [];
   const [quotaOpen, setQuotaOpen] = useState(false);
@@ -267,6 +267,8 @@ export function PersonDialog({ me, person, leaves, balanceOf, mbos, onLeaveChang
           </small>
         </div>
         {onLeaveToday(leaves, person.id) && <span className="pill warn">on leave today</span>}
+        {/* directors only: the same form as the pencil in People → Everyone (designation, ID, PAN, roles...) */}
+        {onEdit && <button className="btn ghost small push" onClick={onEdit}><Icon name="edit" size={15} />Edit details</button>}
       </div>
 
       <section className="person-sec">
