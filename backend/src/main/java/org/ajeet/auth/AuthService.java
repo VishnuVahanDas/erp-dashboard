@@ -306,7 +306,10 @@ public class AuthService {
 
     // ---------------------------------------------------------------- helpers
 
-    /** Valid roles only; 'employee' is always included. */
+    /**
+     * Valid roles only. 'employee' is always included, except for a director who is only a
+     * director (not on the staff): a director may leave 'employee' out.
+     */
     private static Set<String> cleanRoles(Collection<String> roles) {
         Set<String> out = new LinkedHashSet<>();
         if (roles != null) {
@@ -314,7 +317,9 @@ public class AuthService {
                 if (!ROLES.contains(r)) throw new AuthException("unknown role: " + r);
             }
         }
-        for (String r : ROLES) if (r.equals(EMPLOYEE) || (roles != null && roles.contains(r))) out.add(r);
+        boolean director = roles != null && roles.contains(DIRECTOR);
+        for (String r : ROLES)
+            if ((r.equals(EMPLOYEE) && !director) || (roles != null && roles.contains(r))) out.add(r);
         return out;
     }
 

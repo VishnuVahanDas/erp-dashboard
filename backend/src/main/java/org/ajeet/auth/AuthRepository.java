@@ -74,8 +74,9 @@ class AuthRepository {
     /**
      * One-time move from the single `role` column (admin/employee) and the
      * old self-sign-up flow. Only touches accounts with no account_roles rows,
-     * and every account always keeps 'employee', so this never re-runs for
-     * an account (e.g. it won't re-grant director after a demotion).
+     * and every non-director keeps 'employee', so this never re-runs for
+     * an account (e.g. it won't re-grant director after a demotion). A director
+     * may drop 'employee' (director only), so directors are left alone here.
      */
     private void migrateLegacyRoles() {
         db.sql("""
@@ -87,7 +88,7 @@ class AuthRepository {
                 INSERT INTO account_roles (account_id, role)
                 SELECT a.id, 'employee' FROM accounts a
                 WHERE NOT EXISTS (SELECT 1 FROM account_roles r
-                                  WHERE r.account_id = a.id AND r.role = 'employee')""").update();
+                                  WHERE r.account_id = a.id AND r.role IN ('employee', 'director'))""").update();
         // leftover sign-ups from the old approve/reject flow: a director can re-enable them
         db.sql("UPDATE accounts SET status = 'disabled' WHERE status IN ('pending', 'rejected')").update();
     }

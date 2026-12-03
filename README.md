@@ -118,7 +118,7 @@ There is no self sign-up. Accounts are created inside the portal:
 | -------- | ------ |
 | Director | See everyone's attendance; add anyone as director / manager / employee; edit anyone's details (name, email, employee ID, PAN, designation), roles, reporting lines, device link and status; reset passwords; run device sync. All directors have equal access. Directors report to nobody (no reporting manager). |
 | Manager  | See attendance of the people who report to them; add **employees** only (must name at least one reporting manager); set a reportee's personal leave quota. |
-| Employee | See their own attendance. Every account is an employee. |
+| Employee | See their own attendance. Every account is an employee, except a director who is only a director (not on the staff): for a director the Employee role can be unticked, which removes their My dashboard and the "No employee ID / No designation" placeholders on the org chart. Removing Director from such a person makes them an employee again. |
 | Inventory in-charge | Not a role but a list a director keeps (**Inventory → Inventory in-charges**); any account can be on it. Keeps the items and stock and approves or declines item requests (never their own). |
 
 One person can hold several roles; the sidebar switcher changes the dashboard
@@ -161,9 +161,9 @@ tagged with the project. Directors sit side by side at the top. Disabled
 accounts are left out. Only directors see the **No reporting manager** list
 (active non-directors with no active manager), so they can fix those people in
 People. Cards show name, designation, employee ID, Director/Manager tag and
-team size, never email or PAN. A director who is not also an employee shows no
-"No employee ID" / "No designation" placeholders (a designation set for them
-still shows).
+team size, never email or PAN. A director without the Employee role (director
+only) shows no "No employee ID" / "No designation" placeholders (a designation
+set for them still shows).
 
 | Method | Path | Who | Body / result |
 | ------ | ---- | --- | ------------- |

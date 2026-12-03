@@ -502,7 +502,11 @@ function PersonForm({ me, isDirector, person, onClose, onSaved }) {
   // managers must name a reporting manager; directors may leave it empty
   const needsManager = !isDirector;
 
-  const toggleRole = (r) => setRoles((rs) => rs.includes(r) ? rs.filter((x) => x !== r) : [...rs, r]);
+  // employee is optional only for a director (director only); dropping director makes them an employee again
+  const toggleRole = (r) => setRoles((rs) => {
+    const next = rs.includes(r) ? rs.filter((x) => x !== r) : [...rs, r];
+    return next.includes('director') || next.includes('employee') ? next : [...next, 'employee'];
+  });
   const setLine = (i, patch) => setLines((ls) => ls.map((l, j) => j === i ? { ...l, ...patch } : l));
 
   const submit = async (e) => {
@@ -588,14 +592,15 @@ function PersonForm({ me, isDirector, person, onClose, onSaved }) {
             <span>Roles</span>
             <div className="role-picks">
               {ROLE_ORDER.map((r) => (
-                <label key={r} className={`role-pick ${roles.includes(r) ? 'on' : ''} ${r === 'employee' ? 'locked' : ''}`}>
-                  <input type="checkbox" checked={roles.includes(r)} disabled={r === 'employee'}
+                <label key={r} className={`role-pick ${roles.includes(r) ? 'on' : ''} ${r === 'employee' && !topLevel ? 'locked' : ''}`}>
+                  <input type="checkbox" checked={roles.includes(r)} disabled={r === 'employee' && !topLevel}
                          onChange={() => toggleRole(r)} />
                   <Icon name={ROLE_META[r].icon} size={15} />{ROLE_META[r].label}
                 </label>
               ))}
             </div>
-            <small className="dim">Everyone is an employee. Add Manager or Director on top; they switch between dashboards.</small>
+            <small className="dim">Everyone is an employee. Add Manager or Director on top; they switch between dashboards.
+              A director who isn't on the staff can untick Employee (no My dashboard, no employee ID on the org chart).</small>
           </fieldset>
         )}
 
