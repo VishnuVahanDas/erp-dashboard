@@ -2,12 +2,13 @@
 // The chart is centred on a "focus" person (you, at first): their manager chain up to the
 // directors above, their peers beside them (everyone under the same managers), and their team
 // below. Click any card to centre on that person; the ▾ button under a card opens or closes
-// that person's team in place. There is deliberately no "expand all".
+// that person's team in place. There is deliberately no "expand all". A level with more than
+// GROUP_AT people wraps into rows inside one box instead of a long row that scrolls sideways.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Avatar, Empty, Icon, Toasts, call } from './ui.jsx';
 
 const ROLE_TAG = { director: 'Director', manager: 'Manager' };
-const PEERS_SHOWN = 6; // peers beside the focus before "+N more"
+const GROUP_AT = 4; // more people than this on one level: wrap them into a box of rows
 
 /** Lookup tables over the flat list from GET /api/org-chart. */
 function buildIndex(people) {
@@ -85,6 +86,49 @@ function OrgCard({ idx, id, me, focus, projects, onFocus }) {
   );
 }
 
+/** Columns for a box of n people: balanced rows, at most GROUP_AT wide (5 -> 3+2, 7 -> 4+3). */
+const groupColumns = (n) => Math.min(GROUP_AT, Math.ceil(n / Math.ceil(n / GROUP_AT)));
+
+/**
+ * People on one level wrapped into rows inside a box. There is no room to open a team inside the
+ * box, so a member's "Team" button centres the chart on them instead.
+ */
+function Group({ idx, ids, path, managerIds, ctx, root = false }) {
+  return (
+    <div className={`org-group ${root ? 'root' : ''}`} style={{ '--cols': groupColumns(ids.length) }}>
+      {ids.map((id) => {
+        const size = idx.teamOf(id).length;
+        return (
+          <div className="org-cell" key={id} data-key={[...path, id].join('/')}>
+            <OrgCard idx={idx} id={id} me={ctx.me} focus={ctx.focus} projects={idx.projectsUnder(managerIds, id)} onFocus={ctx.onFocus} />
+            {size > 0 && id !== ctx.focus && (
+              <button type="button" className="org-toggle" onClick={() => ctx.onFocus(id)}
+                      title={`Centre the chart on ${idx.byId.get(id).name} to see their team`}>
+                <span className="chev">▾</span>Team · {size}
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Someone's team below their card: a branching tree when small, a wrapped box when large. */
+function Team({ idx, id, path, ctx, standalone = false }) {
+  const team = idx.teamOf(id).filter((r) => !path.includes(r) && r !== id); // cut cycles
+  if (!team.length) return null;
+  if (team.length > GROUP_AT) return <Group idx={idx} ids={team} path={[...path, id]} managerIds={[id]} ctx={ctx} />;
+  return (<>
+    {standalone && <i className="org-link" />}
+    <ul className={standalone ? 'org-tree' : undefined}>
+      {team.map((r) => (
+        <TreeNode key={r} idx={idx} id={r} path={[...path, id]} projects={idx.projectsUnder([id], r)} ctx={ctx} />
+      ))}
+    </ul>
+  </>);
+}
+
 /** One person in the tree: the card, its ▾ toggle and (when open) their team below. */
 function TreeNode({ idx, id, path, projects, ctx }) {
   const key = [...path, id].join('/');
@@ -100,13 +144,7 @@ function TreeNode({ idx, id, path, projects, ctx }) {
           <span className="chev">▾</span>{open ? 'Hide team' : `Team · ${team.length}`}
         </button>
       )}
-      {open && team.length > 0 && (
-        <ul>
-          {team.map((r) => (
-            <TreeNode key={r} idx={idx} id={r} path={[...path, id]} projects={idx.projectsUnder([id], r)} ctx={ctx} />
-          ))}
-        </ul>
-      )}
+      {open && <Team idx={idx} id={id} path={path} ctx={ctx} />}
     </li>
   );
 }
@@ -148,7 +186,6 @@ export function OrgChart({ me, isDirector }) {
   const [error, setError] = useState(null);
   const [focus, setFocus] = useState(me.id);
   const [expanded, setExpanded] = useState(() => new Set([String(me.id)])); // path keys of open teams
-  const [allPeers, setAllPeers] = useState(false);
   const chartRef = useRef(null);
   const [centreOn, setCentreOn] = useState(null); // path key of the team just opened
 
@@ -165,13 +202,12 @@ export function OrgChart({ me, isDirector }) {
     setFocus(id);
     setCentreOn(null);
     setExpanded(new Set([String(id)]));
-    setAllPeers(false);
   };
   // a wide team pushes cards out of view sideways: bring the focus, or the team just opened, to the middle
   useEffect(() => {
     const root = chartRef.current;
     const card = centreOn
-      ? root?.querySelector(`li[data-key="${centreOn}"] > .org-card`)
+      ? root?.querySelector(`[data-key="${centreOn}"] > .org-card`)
       : root?.querySelector('.org-card.focus');
     card?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
   }, [focus, people, centreOn, expanded]);
@@ -200,10 +236,9 @@ export function OrgChart({ me, isDirector }) {
   const siblings = ownManagers.length
     ? [...new Set(ownManagers.flatMap((m) => idx.teamOf(m)))].sort(idx.byName)
     : idx.isDirector(f) ? idx.directors : [f];
-  // too many peers: show the ones next to the focus (in name order) and a "+N more" button
-  const hidden = allPeers ? 0 : Math.max(0, siblings.length - 1 - PEERS_SHOWN);
-  const start = Math.min(Math.max(0, siblings.indexOf(f) - PEERS_SHOWN / 2), siblings.length - 1 - PEERS_SHOWN);
-  const shown = hidden ? siblings.slice(start, start + PEERS_SHOWN + 1) : siblings;
+  // many peers: wrap them into a box, and hang the focus person's own team below it
+  const grouped = siblings.length > GROUP_AT;
+  const focusTeam = idx.teamOf(f).length;
 
   const ctx = { me, focus: f, expanded, toggle, onFocus };
   const peerCount = siblings.length - 1;
@@ -239,17 +274,23 @@ export function OrgChart({ me, isDirector }) {
             {managers.map((id) => <OrgCard key={id} idx={idx} id={id} me={me} focus={f} onFocus={onFocus} />)}
           </div>
         )}
-        <ul className={`org-tree ${managers.length ? '' : 'root'}`}>
-          {shown.map((id) => (
-            <TreeNode key={id} idx={idx} id={id} path={[]} ctx={ctx}
-                      projects={idx.projectsUnder(ownManagers, id)} />
-          ))}
-          {hidden > 0 && (
-            <li className="org-more">
-              <button type="button" className="btn ghost small" onClick={() => setAllPeers(true)}>+{hidden} more peer{hidden === 1 ? '' : 's'}</button>
-            </li>
+        {grouped ? (<>
+          <Group idx={idx} ids={siblings} path={[]} managerIds={ownManagers} ctx={ctx} root={!managers.length} />
+          {focusTeam > 0 && (
+            <div className="org-team-of">
+              <i className="org-link" />
+              <span className="org-team-label">{f === me.id ? 'Your team' : `${person.name}'s team`} · {focusTeam}</span>
+              <Team idx={idx} id={f} path={[]} ctx={ctx} standalone />
+            </div>
           )}
-        </ul>
+        </>) : (
+          <ul className={`org-tree ${managers.length ? '' : 'root'}`}>
+            {siblings.map((id) => (
+              <TreeNode key={id} idx={idx} id={id} path={[]} ctx={ctx}
+                        projects={idx.projectsUnder(ownManagers, id)} />
+            ))}
+          </ul>
+        )}
         </div>
       </div>
     </section>

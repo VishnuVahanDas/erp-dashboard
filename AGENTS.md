@@ -69,7 +69,7 @@ frontend/  React 19 + Vite 6, plain JSX, no router or state library
   src/inventory.jsx  Inventory tab: own requests + confirm receipt (employee), in-charge desk (requests,
                  items & stock), read-only history (director / manager), in-charge list (director)
   src/orgchart.jsx  Org chart tab (all roles): centred on one person (managers above, peers beside, team
-                 below), per-card team toggle, search; directors also see the "no reporting manager" list
+                 below), per-card team toggle, levels over 4 people wrap into a box of rows, search; directors also see the "no reporting manager" list
   src/notify.jsx   notifications bell (GET /api/notifications)
   src/calendar.jsx  My calendar on the employee's My dashboard: holidays, leave and attendance per day;
                  its day rules copy PayrollRules (SHIFT_MIN, HALF_DAY_REQUIRED_MIN, GRACE_MIN), so change both together

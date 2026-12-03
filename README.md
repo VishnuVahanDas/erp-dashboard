@@ -150,7 +150,10 @@ managers up to the directors above, your peers (everyone under the same
 managers) beside you, and your team below. Click any card to centre the chart
 on that person, so anyone can walk the whole organisation one person at a time.
 Each card's **Team · N** button opens or closes that person's team in place
-(there is no "expand all"). Use the search box to find a person by name, employee ID or
+(there is no "expand all"). A level with more than 4 people wraps into rows
+of up to 4 inside one box instead of one long row; a box member's **Team** button
+centres the chart on them, and when your peers are boxed your own team hangs
+below the box. Use the search box to find a person by name, employee ID or
 designation. Someone who reports to several managers sits under each of them,
 tagged with the project. Directors sit side by side at the top. Disabled
 accounts are left out. Only directors see the **No reporting manager** list
