@@ -66,14 +66,16 @@ function OrgCard({ idx, id, me, focus, projects, onFocus }) {
   const p = idx.byId.get(id);
   const size = idx.teamOf(id).length;
   const tag = p.roles.find((r) => ROLE_TAG[r]);
+  // A director who isn't also an employee has no employee ID by design: leave the empty labels out.
+  const staff = p.roles.includes('employee') || !p.roles.includes('director');
   return (
     <button type="button" className={`org-card ${id === focus ? 'focus' : ''} ${id === me.id ? 'me' : ''}`}
             onClick={() => onFocus(id)} title={id === focus ? undefined : `Centre the chart on ${p.name}`}>
       <Avatar label={p.name} />
       <span className="org-card-body">
         <b>{p.name}{id === me.id && <em> (you)</em>}</b>
-        <span className={p.designation ? '' : 'dim'}>{p.designation || 'No designation'}</span>
-        <small>{p.employeeCode ? `ID ${p.employeeCode}` : 'No employee ID'}</small>
+        {(p.designation || staff) && <span className={p.designation ? '' : 'dim'}>{p.designation || 'No designation'}</span>}
+        {(p.employeeCode || staff) && <small>{p.employeeCode ? `ID ${p.employeeCode}` : 'No employee ID'}</small>}
         {size > 0 && <small>{size} report{size === 1 ? '' : 's'}</small>}
         {(tag || projects?.length > 0) && (
           <span className="org-tags">

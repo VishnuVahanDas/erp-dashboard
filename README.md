@@ -161,7 +161,9 @@ tagged with the project. Directors sit side by side at the top. Disabled
 accounts are left out. Only directors see the **No reporting manager** list
 (active non-directors with no active manager), so they can fix those people in
 People. Cards show name, designation, employee ID, Director/Manager tag and
-team size, never email or PAN.
+team size, never email or PAN. A director who is not also an employee shows no
+"No employee ID" / "No designation" placeholders (a designation set for them
+still shows).
 
 | Method | Path | Who | Body / result |
 | ------ | ---- | --- | ------------- |
