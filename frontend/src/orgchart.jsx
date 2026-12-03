@@ -72,10 +72,8 @@ function OrgCard({ idx, id, me, focus, projects, onFocus }) {
       <span className="org-card-body">
         <b>{p.name}{id === me.id && <em> (you)</em>}</b>
         <span className={p.designation ? '' : 'dim'}>{p.designation || 'No designation'}</span>
-        <small>
-          {p.employeeCode ? `ID ${p.employeeCode}` : 'No employee ID'}
-          {size > 0 && ` · ${size} report${size === 1 ? '' : 's'}`}
-        </small>
+        <small>{p.employeeCode ? `ID ${p.employeeCode}` : 'No employee ID'}</small>
+        {size > 0 && <small>{size} report{size === 1 ? '' : 's'}</small>}
         {(tag || projects?.length > 0) && (
           <span className="org-tags">
             {tag && <i className={`org-role ${tag}`}>{ROLE_TAG[tag]}</i>}
