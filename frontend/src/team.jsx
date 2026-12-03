@@ -57,7 +57,7 @@ function MembersTable({ members, leaves, onOpen, showManagers }) {
         <tbody>
           {members.map(({ person: p, projects, others }) => (
             <tr key={p.id} className="mbo-row" onClick={() => onOpen(p)}>
-              <td><div className="who"><Avatar label={p.name || p.email} /><span>{p.name || p.email}<small>{p.email}{projects?.length ? ` · ${projects.join(', ')}` : ''}</small></span></div></td>
+              <td><div className="who"><Avatar label={p.name || p.email} /><span>{p.name || p.email}<small>{p.employeeCode ? `ID ${p.employeeCode}` : 'no employee ID'}{projects?.length ? ` · ${projects.join(', ')}` : ''}</small></span></div></td>
               <td className="dim">{(p.roles || []).filter((r) => r !== 'employee').join(', ') || 'employee'}</td>
               {showManagers && <td className="dim">{others?.length ? others.join(', ') : '—'}</td>}
               <td className="mono">{p.enrollNumber != null ? `#${p.enrollNumber}` : <span className="pay-flag">not linked</span>}</td>
@@ -100,7 +100,7 @@ export function TeamsView({ people, leaves, onOpenPerson }) {
           <div className="team-head mbo-row" onClick={() => t?.manager && onOpenPerson(t.manager)} title="Open the manager's details">
             <Avatar label={t?.managerName} />
             <div><span className="eyebrow">Team of</span><h3>{t?.managerName}</h3>
-              <small className="dim">{t?.manager?.email}{t?.manager?.reportsTo?.length ? ` · reports to ${t.manager.reportsTo.map((l) => l.managerName).join(', ')}` : ''}</small></div>
+              <small className="dim">{t?.manager?.employeeCode ? `ID ${t.manager.employeeCode}` : ''}{t?.manager?.reportsTo?.length ? ` · reports to ${t.manager.reportsTo.map((l) => l.managerName).join(', ')}` : ''}</small></div>
           </div>
         )}
         {!members.length ? <Empty title="Nobody here" hint="" />
@@ -259,7 +259,7 @@ export function PersonDialog({ me, person, leaves, balanceOf, mbos, onLeaveChang
       <div className="person-top">
         <Avatar label={person.name || person.email} />
         <div>
-          <b>{person.email}</b>
+          <b>{person.employeeCode ? `Employee ID ${person.employeeCode}` : 'No employee ID'}{person.pan ? ` · PAN ${person.pan}` : ''}</b>
           <small>
             {(person.roles || ['employee']).join(', ')}
             {' · '}{person.enrollNumber != null ? `device #${person.enrollNumber}` : 'not linked to the device'}

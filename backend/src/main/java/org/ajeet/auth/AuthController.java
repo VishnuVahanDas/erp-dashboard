@@ -65,6 +65,7 @@ class AuthController {
         out.put("status", a.status());
         out.put("name", a.name());
         if (a.enrollNumber() != null) out.put("enrollNumber", a.enrollNumber());
+        out.put("employeeCode", a.employeeCode());
         return out;
     }
 }

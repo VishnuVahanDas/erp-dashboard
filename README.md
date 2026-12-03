@@ -115,7 +115,7 @@ There is no self sign-up. Accounts are created inside the portal:
 
 | Role     | Can do |
 | -------- | ------ |
-| Director | See everyone's attendance; add anyone as director / manager / employee; edit roles, reporting lines, device link and status; reset passwords; run device sync. All directors have equal access. Directors report to nobody (no reporting manager). |
+| Director | See everyone's attendance; add anyone as director / manager / employee; edit anyone's details (name, email, employee ID, PAN), roles, reporting lines, device link and status; reset passwords; run device sync. All directors have equal access. Directors report to nobody (no reporting manager). |
 | Manager  | See attendance of the people who report to them; add **employees** only (must name at least one reporting manager); set a reportee's personal leave quota. |
 | Employee | See their own attendance. Every account is an employee. |
 | Inventory in-charge | Not a role but a list a director keeps (**Inventory → Inventory in-charges**); any account can be on it. Keeps the items and stock and approves or declines item requests (never their own). |
@@ -124,7 +124,16 @@ One person can hold several roles; the sidebar switcher changes the dashboard
 (the last choice is remembered per browser). An employee can report to several
 managers, each optionally tagged with a project. Directors sit at the top and
 have no reporting manager: the API refuses reporting lines for a director, and
-saving someone as a director removes any lines they had. The last active
+saving someone as a director removes any lines they had (lines left from before
+this rule, or on the `.env`-seeded director, are dropped at startup). A reporting
+manager is optional when a director adds someone; managers must name one.
+
+Directors keep each person's **employee ID** (free text, e.g. `VD-014`, unique)
+and **PAN** (`ABCDE1234F`, stored upper case, unique); both are optional. The
+People lists show the employee ID under the name instead of the email; the
+email stays the sign-in and can be changed in the edit dialog. PAN is only
+returned to directors (`/api/people`); the payslip's Employee ID is the
+employee ID when set, else the account number. The last active
 director can't be demoted or disabled. `ADMIN_EMAIL` / `ADMIN_PASSWORD` seed the first director
 when no active director exists; on first start, old `admin` accounts become
 directors and old pending/rejected sign-ups become `disabled`.
@@ -145,10 +154,10 @@ directors and old pending/rejected sign-ups become `disabled`.
 | GET  | `/api/attendance/person/{accountId}?month=YYYY-MM` | director (anyone), manager (reportees) | one person's punches that month (+ approved fixes) + `linked`; for the People details |
 | GET  | `/api/attendance/today`, `/all` | director | everyone's punches (`/all` + approved fixes) |
 | GET  | `/api/team` | manager | reportees (one row per project line) |
-| GET  | `/api/people` | director | everyone + roles + `reportsTo` |
+| GET  | `/api/people` | director | everyone + roles + `reportsTo` + `employeeCode` + `pan` |
 | GET  | `/api/people/options` | director, manager | pickable managers + unlinked device users |
-| POST | `/api/people` | director, manager | `{email, name, password, enrollNumber?, roles?, reportsTo: [{managerId, project?}]}` |
-| PUT  | `/api/people/{id}` | director | `{name, enrollNumber, roles?, status?, reportsTo?}` (missing `enrollNumber` unlinks) |
+| POST | `/api/people` | director, manager | `{email, name, password, enrollNumber?, roles?, reportsTo: [{managerId, project?}], employeeCode?, pan?}` (employee ID / PAN: directors only) |
+| PUT  | `/api/people/{id}` | director | `{email?, name?, enrollNumber, roles?, status?, reportsTo?, employeeCode?, pan?}` (missing `enrollNumber` unlinks; other missing fields keep their value) |
 | POST | `/api/people/{id}/password` | director | `{password}`; signs them out |
 | POST | `/api/sync` | director | `{since?}` → queues a sync for the agent, waits up to 25 s (`202` if still running) |
 | GET  | `/api/sync/status` | director | agent `online`, host, last sync, last error |

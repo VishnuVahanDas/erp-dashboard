@@ -21,7 +21,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** /api/team and /api/people: directors manage everyone (roles, reporting lines, device link), managers add employees. */
+/**
+ * /api/team and /api/people: directors manage everyone (email, employee ID, PAN, roles, reporting lines,
+ * device link), managers add employees.
+ */
 @RestController
 @RequestMapping("/api")
 class PeopleController {
@@ -86,9 +89,9 @@ class PeopleController {
     }
 
     /**
-     * Body -> PersonInput. On edit (create=false), every field is replaced:
-     * a missing enrollNumber unlinks the device user. Absent roles/status/
-     * reportsTo keep their current values.
+     * Body -> PersonInput. On edit (create=false), a missing enrollNumber
+     * unlinks the device user. Absent email/name/roles/status/reportsTo/
+     * employeeCode/pan keep their current values.
      */
     private static AuthService.PersonInput personInput(JsonNode b, boolean create) {
         Set<String> roles = null;
@@ -111,12 +114,14 @@ class PeopleController {
         Integer enrollNumber = (enroll == null || enroll.isNull() || enroll.asString().isBlank())
                 ? null : enroll.asInt(0);
         return new AuthService.PersonInput(
-                b.path("email").asString(""),
+                b.has("email") ? b.path("email").asString("") : null,
                 b.has("name") ? b.path("name").asString("") : null,
                 b.path("password").asString(""),
                 enrollNumber,
                 roles,
                 b.has("status") ? b.path("status").asString() : null,
-                lines);
+                lines,
+                b.has("employeeCode") ? b.path("employeeCode").asString("") : null,
+                b.has("pan") ? b.path("pan").asString("") : null);
     }
 }

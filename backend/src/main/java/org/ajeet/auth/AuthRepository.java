@@ -36,6 +36,13 @@ class AuthRepository {
         // columns added with the multi-role model
         db.sql("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS full_name TEXT NOT NULL DEFAULT ''").update();
         db.sql("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS created_by BIGINT").update();
+        // HR details kept by directors: company employee ID and PAN ('' = not set)
+        db.sql("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS employee_code TEXT NOT NULL DEFAULT ''").update();
+        db.sql("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS pan TEXT NOT NULL DEFAULT ''").update();
+        db.sql("""
+                CREATE UNIQUE INDEX IF NOT EXISTS accounts_employee_code_key
+                ON accounts (lower(employee_code)) WHERE employee_code <> ''""").update();
+        db.sql("CREATE UNIQUE INDEX IF NOT EXISTS accounts_pan_key ON accounts (pan) WHERE pan <> ''").update();
         db.sql("""
                 CREATE TABLE IF NOT EXISTS account_roles (
                     account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -56,6 +63,10 @@ class AuthRepository {
                     created_at TIMESTAMP NOT NULL DEFAULT now()
                 )""").update();
         migrateLegacyRoles();
+        // directors report to nobody: drop lines left from before that rule (or from the .env seed)
+        db.sql("""
+                DELETE FROM reporting_lines l WHERE EXISTS (SELECT 1 FROM account_roles r
+                    WHERE r.account_id = l.employee_id AND r.role = 'director')""").update();
     }
 
     /**
@@ -100,7 +111,8 @@ class AuthRepository {
                 SELECT a.id, a.email, COALESCE(NULLIF(a.full_name,''), u.name, ''),
                        a.enroll_number, a.status,
                        COALESCE((SELECT string_agg(r.role, ',') FROM account_roles r
-                                 WHERE r.account_id = a.id), '')
+                                 WHERE r.account_id = a.id), ''),
+                       a.employee_code
                 FROM accounts a LEFT JOIN users u ON u.enroll_number = a.enroll_number
                 """ + " WHERE " + where + " ORDER BY a.id");
         if (param != null) q = q.params(param);
@@ -108,7 +120,7 @@ class AuthRepository {
             Set<String> held = Set.of(rs.getString(6).split(","));
             List<String> roles = AuthService.ROLES.stream().filter(held::contains).toList();
             return new AuthService.Account(rs.getLong(1), rs.getString(2), rs.getString(3), roles,
-                    (Integer) rs.getObject(4), rs.getString(5));
+                    (Integer) rs.getObject(4), rs.getString(5), rs.getString(7));
         }).list();
     }
 
@@ -116,7 +128,7 @@ class AuthRepository {
     List<AuthService.TeamMember> team(long managerId) {
         return db.sql("""
                         SELECT a.id, a.email, COALESCE(NULLIF(a.full_name,''), u.name, ''),
-                               a.enroll_number, a.status, l.project
+                               a.enroll_number, a.status, l.project, a.employee_code
                         FROM reporting_lines l
                         JOIN accounts a ON a.id = l.employee_id
                         LEFT JOIN users u ON u.enroll_number = a.enroll_number
@@ -124,7 +136,7 @@ class AuthRepository {
                         ORDER BY 3, a.email, l.project""")
                 .params(managerId)
                 .query((rs, n) -> new AuthService.TeamMember(rs.getLong(1), rs.getString(2), rs.getString(3),
-                        (Integer) rs.getObject(4), rs.getString(5), rs.getString(6)))
+                        (Integer) rs.getObject(4), rs.getString(5), rs.getString(6), rs.getString(7)))
                 .list();
     }
 
@@ -150,6 +162,29 @@ class AuthRepository {
         db.sql("SELECT id, created_by FROM accounts WHERE created_by IS NOT NULL")
                 .query(rs -> { out.put(rs.getLong(1), rs.getLong(2)); });
         return out;
+    }
+
+    /** account id -> PAN, for the director roster only (never on Account: managers see those). */
+    Map<Long, String> pans() {
+        Map<Long, String> out = new LinkedHashMap<>();
+        db.sql("SELECT id, pan FROM accounts WHERE pan <> ''").query(rs -> { out.put(rs.getLong(1), rs.getString(2)); });
+        return out;
+    }
+
+    /** Another account already uses this email / employee ID / PAN. */
+    boolean emailTaken(String email, long otherThan) {
+        return db.sql("SELECT COUNT(*) FROM accounts WHERE email = ? AND id <> ?")
+                .params(email, otherThan).query(Integer.class).single() > 0;
+    }
+
+    boolean employeeCodeTaken(String code, long otherThan) {
+        return !code.isEmpty() && db.sql("SELECT COUNT(*) FROM accounts WHERE lower(employee_code) = lower(?) AND id <> ?")
+                .params(code, otherThan).query(Integer.class).single() > 0;
+    }
+
+    boolean panTaken(String pan, long otherThan) {
+        return !pan.isEmpty() && db.sql("SELECT COUNT(*) FROM accounts WHERE pan = ? AND id <> ?")
+                .params(pan, otherThan).query(Integer.class).single() > 0;
     }
 
     int activeDirectorCount() {
@@ -197,18 +232,25 @@ class AuthRepository {
     }
 
     /** Throws DuplicateKeyException when the email is taken. legacyRole: admin | employee (old column). */
-    long insertAccount(String email, String hash, String name, Integer enroll, long createdBy, String legacyRole) {
+    long insertAccount(String email, String hash, String name, Integer enroll, long createdBy, String legacyRole,
+                       String employeeCode, String pan) {
         return db.sql("""
-                        INSERT INTO accounts (email, password_hash, full_name, enroll_number, status, created_by, role)
-                        VALUES (:email, :hash, :name, :enroll, 'active', :by, :role) RETURNING id""")
+                        INSERT INTO accounts (email, password_hash, full_name, enroll_number, status, created_by, role,
+                                              employee_code, pan)
+                        VALUES (:email, :hash, :name, :enroll, 'active', :by, :role, :code, :pan) RETURNING id""")
                 .param("email", email).param("hash", hash).param("name", name)
+                .param("code", employeeCode).param("pan", pan)
                 .param("enroll", enroll, java.sql.Types.INTEGER)
                 .param("by", createdBy).param("role", legacyRole)
                 .query(Long.class).single();
     }
 
-    void updateAccount(long id, String name, Integer enroll, String status, String legacyRole) {
-        db.sql("UPDATE accounts SET full_name = :name, enroll_number = :enroll, status = :status, role = :role WHERE id = :id")
+    void updateAccount(long id, String email, String name, Integer enroll, String status, String legacyRole,
+                       String employeeCode, String pan) {
+        db.sql("""
+                        UPDATE accounts SET email = :email, full_name = :name, enroll_number = :enroll, status = :status,
+                                            role = :role, employee_code = :code, pan = :pan WHERE id = :id""")
+                .param("email", email).param("code", employeeCode).param("pan", pan)
                 .param("name", name).param("enroll", enroll, java.sql.Types.INTEGER)
                 .param("status", status).param("role", legacyRole).param("id", id)
                 .update();

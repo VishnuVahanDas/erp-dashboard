@@ -54,25 +54,29 @@ public class AuthService {
 
     /** Account view safe to serialize to the client (no password hash). */
     public record Account(long id, String email, String name, List<String> roles,
-                          Integer enrollNumber, String status) {
+                          Integer enrollNumber, String status, String employeeCode) {
         public boolean has(String role) { return roles.contains(role); }
     }
 
     /** One reporting line: this person reports to {@code managerId} (optionally per project). */
     public record ReportingLine(long managerId, String managerName, String project) {}
 
-    /** Full roster entry: an account plus who it reports to. */
+    /** Full roster entry (directors only): an account, its HR details and who it reports to. */
     public record Person(long id, String email, String name, List<String> roles,
                          Integer enrollNumber, String status, Long createdBy,
-                         List<ReportingLine> reportsTo) {}
+                         List<ReportingLine> reportsTo, String employeeCode, String pan) {}
 
     /** A reportee as seen from their manager's side. */
     public record TeamMember(long id, String email, String name, Integer enrollNumber,
-                             String status, String project) {}
+                             String status, String project, String employeeCode) {}
 
-    /** What a director/manager submits to create or edit someone. */
+    /**
+     * What a director/manager submits to create or edit someone. On edit, a null email, name,
+     * roles, status, reportsTo, employeeCode or pan keeps the current value.
+     */
     public record PersonInput(String email, String name, String password, Integer enrollNumber,
-                              Set<String> roles, String status, List<ReportingInput> reportsTo) {}
+                              Set<String> roles, String status, List<ReportingInput> reportsTo,
+                              String employeeCode, String pan) {}
 
     public record ReportingInput(long managerId, String project) {}
 
@@ -156,10 +160,12 @@ public class AuthService {
     public List<Person> people() {
         Map<Long, List<ReportingLine>> lines = repo.reportingLines();
         Map<Long, Long> createdBy = repo.createdBy();
+        Map<Long, String> pans = repo.pans();
         List<Person> out = new ArrayList<>();
         for (Account a : repo.accountsWhere("true", null)) {
             out.add(new Person(a.id(), a.email(), a.name(), a.roles(), a.enrollNumber(),
-                    a.status(), createdBy.get(a.id()), lines.getOrDefault(a.id(), List.of())));
+                    a.status(), createdBy.get(a.id()), lines.getOrDefault(a.id(), List.of()),
+                    a.employeeCode(), pans.getOrDefault(a.id(), "")));
         }
         return out;
     }
@@ -191,9 +197,7 @@ public class AuthService {
      */
     @Transactional(rollbackFor = Exception.class)
     public long createPerson(Account creator, PersonInput in) {
-        String email = normalize(in.email());
-        if (!email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"))
-            throw new AuthException("invalid email address");
+        String email = validEmail(in.email());
         String name = in.name() == null ? "" : in.name().trim();
         if (name.isEmpty()) throw new AuthException("name is required");
         validatePassword(in.password());
@@ -205,16 +209,21 @@ public class AuthService {
                 throw new AuthException("managers can only add employees");
             if (in.reportsTo() == null || in.reportsTo().isEmpty())
                 throw new AuthException("pick at least one reporting manager");
+            if (!isBlank(in.employeeCode()) || !isBlank(in.pan()))
+                throw new AuthException("only directors can set the employee ID or PAN");
         }
         requireNoLinesForDirector(roles, in.reportsTo());
+        String code = cleanEmployeeCode(in.employeeCode());
+        String pan = cleanPan(in.pan());
 
         repo.lockPeople();
+        checkUnique(email, code, pan, 0);
         long id;
         try {
             id = repo.insertAccount(email, hashPassword(in.password()), name, in.enrollNumber(), creator.id(),
-                    roles.contains(DIRECTOR) ? "admin" : EMPLOYEE); // legacy column
+                    roles.contains(DIRECTOR) ? "admin" : EMPLOYEE, code, pan); // role: legacy column
         } catch (DuplicateKeyException e) {
-            throw new AuthException("an account with that email already exists");
+            throw new AuthException("an account with that email, employee ID or PAN already exists");
         }
         checkEnrollFree(in.enrollNumber(), id);
         writeRoles(id, roles);
@@ -222,13 +231,18 @@ public class AuthService {
         return id;
     }
 
-    /** Director-only edit: name, device link, roles, status, reporting lines. */
+    /** Director-only edit: email, name, employee ID, PAN, device link, roles, status, reporting lines. */
     @Transactional(rollbackFor = Exception.class)
     public void updatePerson(long id, PersonInput in) {
         repo.lockPeople();
         Account existing = account(id);
         if (existing == null) throw new AuthException("account not found");
+        String email = in.email() == null ? existing.email() : validEmail(in.email());
         String name = in.name() == null ? existing.name() : in.name().trim();
+        if (name.isEmpty()) throw new AuthException("name is required");
+        String code = in.employeeCode() == null ? existing.employeeCode() : cleanEmployeeCode(in.employeeCode());
+        String pan = in.pan() == null ? repo.pans().getOrDefault(id, "") : cleanPan(in.pan());
+        checkUnique(email, code, pan, id);
         Set<String> roles = in.roles() == null ? new LinkedHashSet<>(existing.roles()) : cleanRoles(in.roles());
         String status = in.status() == null ? existing.status() : in.status();
         if (!status.equals("active") && !status.equals("disabled"))
@@ -242,7 +256,12 @@ public class AuthService {
         // a director reports to nobody: drop any lines left from before they were made one
         List<ReportingInput> lines = roles.contains(DIRECTOR) ? List.of() : in.reportsTo();
 
-        repo.updateAccount(id, name, in.enrollNumber(), status, roles.contains(DIRECTOR) ? "admin" : EMPLOYEE);
+        try {
+            repo.updateAccount(id, email, name, in.enrollNumber(), status, roles.contains(DIRECTOR) ? "admin" : EMPLOYEE,
+                    code, pan);
+        } catch (DuplicateKeyException e) {
+            throw new AuthException("an account with that email, employee ID or PAN already exists");
+        }
         checkEnrollFree(in.enrollNumber(), id);
         repo.deleteRoles(id);
         writeRoles(id, roles);
@@ -280,6 +299,7 @@ public class AuthService {
             id = repo.insertDirector(e, hashPassword(password));
         }
         writeRoles(id, Set.of(DIRECTOR, EMPLOYEE));
+        repo.deleteReporting(id); // directors report to nobody
     }
 
     // ---------------------------------------------------------------- helpers
@@ -294,6 +314,39 @@ public class AuthService {
         }
         for (String r : ROLES) if (r.equals(EMPLOYEE) || (roles != null && roles.contains(r))) out.add(r);
         return out;
+    }
+
+    private static String validEmail(String raw) {
+        String email = normalize(raw);
+        if (!email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"))
+            throw new AuthException("invalid email address");
+        return email;
+    }
+
+    /** Company employee ID: free text (e.g. VD-014), '' = not set. */
+    private static String cleanEmployeeCode(String raw) {
+        String code = raw == null ? "" : raw.trim();
+        if (code.length() > 40) throw new AuthException("employee ID is too long (40 characters at most)");
+        return code;
+    }
+
+    /** PAN: 5 letters, 4 digits, 1 letter (ABCDE1234F), stored upper case; '' = not set. */
+    private static String cleanPan(String raw) {
+        String pan = raw == null ? "" : raw.replaceAll("\\s", "").toUpperCase();
+        if (!pan.isEmpty() && !pan.matches("[A-Z]{5}[0-9]{4}[A-Z]"))
+            throw new AuthException("PAN must look like ABCDE1234F (5 letters, 4 digits, 1 letter)");
+        return pan;
+    }
+
+    /** Runs under lockPeople, so the checks hold until the write. */
+    private void checkUnique(String email, String code, String pan, long id) {
+        if (repo.emailTaken(email, id)) throw new AuthException("an account with that email already exists");
+        if (repo.employeeCodeTaken(code, id)) throw new AuthException("that employee ID is already used by someone else");
+        if (repo.panTaken(pan, id)) throw new AuthException("that PAN is already used by someone else");
+    }
+
+    private static boolean isBlank(String s) {
+        return s == null || s.isBlank();
     }
 
     /** Directors sit at the top: they don't report to anyone. */

@@ -472,6 +472,8 @@ function PersonForm({ me, isDirector, person, onClose, onSaved }) {
   const [opts, setOpts] = useState({ managers: [], deviceUsers: {} });
   const [name, setName] = useState(person?.name || '');
   const [email, setEmail] = useState(person?.email || '');
+  const [employeeCode, setEmployeeCode] = useState(person?.employeeCode || '');
+  const [pan, setPan] = useState(person?.pan || '');
   const [password, setPassword] = useState('');
   const [enroll, setEnroll] = useState(person?.enrollNumber ?? '');
   const [roles, setRoles] = useState(person?.roles || ['employee']);
@@ -508,10 +510,10 @@ function PersonForm({ me, isDirector, person, onClose, onSaved }) {
       if (needsManager && reportsTo.length === 0) throw new Error('pick at least one reporting manager');
       const body = {
         name, enrollNumber: enroll === '' ? null : Number(enroll), reportsTo,
-        ...(isDirector ? { roles } : {}),
+        ...(isDirector ? { roles, employeeCode: employeeCode.trim(), pan: pan.trim() } : {}),
       };
       if (editing) {
-        await call('PUT', `/api/people/${person.id}`, { ...body, status }, me.token);
+        await call('PUT', `/api/people/${person.id}`, { ...body, email, status }, me.token);
       } else {
         await call('POST', '/api/people', { ...body, email, password }, me.token);
       }
@@ -540,9 +542,21 @@ function PersonForm({ me, isDirector, person, onClose, onSaved }) {
             <input value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
           </label>
           <label className="field">
-            <span>Email</span>
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required disabled={editing} />
+            <span>Email {editing && <em className="dim">(their sign-in)</em>}</span>
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
           </label>
+          {isDirector && (<>
+            <label className="field">
+              <span>Employee ID <em className="dim">(optional)</em></span>
+              <input value={employeeCode} onChange={(e) => setEmployeeCode(e.target.value)} maxLength={40} placeholder="e.g. VD-014" />
+            </label>
+            <label className="field">
+              <span>PAN <em className="dim">(optional)</em></span>
+              <input value={pan} onChange={(e) => setPan(e.target.value.toUpperCase())} maxLength={10}
+                     pattern="[A-Za-z]{5}[0-9]{4}[A-Za-z]" title="5 letters, 4 digits, 1 letter (ABCDE1234F)"
+                     placeholder="ABCDE1234F" className="mono" />
+            </label>
+          </>)}
           {!editing && (
             <label className="field">
               <span>Initial password</span>
@@ -584,7 +598,7 @@ function PersonForm({ me, isDirector, person, onClose, onSaved }) {
           </div>
         ) : (
         <fieldset className="field">
-          <span>Reporting managers {needsManager && <em className="req">required</em>}</span>
+          <span>Reporting managers {needsManager ? <em className="req">required</em> : <em className="dim">(optional)</em>}</span>
           <div className="lines">
             {lines.length === 0 && <small className="dim">No reporting manager yet.</small>}
             {lines.map((l, i) => (
@@ -787,7 +801,7 @@ function OpsView({ me, ctx, scope }) {
     (!day || dayOf(p.time) === day) &&
     (!q || `${p.name} ${p.enrollNumber}`.toLowerCase().includes(q.toLowerCase())));
   const shownPeople = people.filter((p) => !pq ||
-    `${p.name} ${p.email} ${p.project || ''} ${(p.reportsTo || []).map((l) => `${l.managerName} ${l.project}`).join(' ')}`
+    `${p.name} ${p.email} ${p.employeeCode || ''} ${p.pan || ''} ${p.project || ''} ${(p.reportsTo || []).map((l) => `${l.managerName} ${l.project}`).join(' ')}`
       .toLowerCase().includes(pq.toLowerCase()));
 
   const peopleLabel = isDirector ? 'People' : 'My team';
@@ -909,7 +923,7 @@ function OpsView({ me, ctx, scope }) {
       {tab === 'people' && (!isDirector || peopleView === 'all') && (
         <section className="panel">
           <div className="toolbar">
-            <label className="search"><Icon name="search" /><input placeholder="Search name, email, manager or project…" value={pq} onChange={(e) => setPq(e.target.value)} /></label>
+            <label className="search"><Icon name="search" /><input placeholder="Search name, employee ID, manager or project…" value={pq} onChange={(e) => setPq(e.target.value)} /></label>
             <span className="muted push">{headcount} {isDirector ? 'people' : 'reportee(s)'} · click a row for details</span>
             {!isDirector && <button className="btn primary" onClick={() => setEditing('new')}><Icon name="plus" />Add employee</button>}
           </div>
@@ -921,14 +935,15 @@ function OpsView({ me, ctx, scope }) {
               <table>
                 <thead>
                   {isDirector
-                    ? <tr><th>Person</th><th>Roles</th><th>Reports to</th><th>Device user</th><th>Status</th><th /></tr>
+                    ? <tr><th>Person</th><th>PAN</th><th>Roles</th><th>Reports to</th><th>Device user</th><th>Status</th><th /></tr>
                     : <tr><th>Person</th><th>Project</th><th>Device user</th><th>Status</th></tr>}
                 </thead>
                 <tbody>
                   {shownPeople.map((p, i) => (
                     <tr key={`${p.id}-${i}`} className="mbo-row" onClick={() => setViewing(p)}>
-                      <td><div className="who"><Avatar label={p.name || p.email} /><span>{p.name || p.email.split('@')[0]}{p.id === me.id && ' (you)'}<small>{p.email}</small></span></div></td>
+                      <td><div className="who"><Avatar label={p.name || p.email} /><span>{p.name || p.email.split('@')[0]}{p.id === me.id && ' (you)'}<small>{p.employeeCode ? `ID ${p.employeeCode}` : 'no employee ID'}</small></span></div></td>
                       {isDirector ? (<>
+                        <td className="mono">{p.pan || <span className="dim">—</span>}</td>
                         <td><RoleChips roles={p.roles} /></td>
                         <td><ReportsTo lines={p.reportsTo} /></td>
                       </>) : <td>{p.project || <span className="dim">—</span>}</td>}

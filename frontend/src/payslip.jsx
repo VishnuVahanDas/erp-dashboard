@@ -54,7 +54,7 @@ const MailIcon = () => (
  * One payslip line (from /api/payroll/my) as an A4 page. enrollNumber: the employee's device id
  * (shown when known). Pure markup: no state, no effects.
  */
-export function PayslipDocument({ p, enrollNumber, generatedOn = new Date() }) {
+export function PayslipDocument({ p, enrollNumber, employeeCode, generatedOn = new Date() }) {
   const [y, m] = p.month.split('-').map(Number);
   const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
   const prorated = p.gross < p.fullGross;
@@ -97,7 +97,7 @@ export function PayslipDocument({ p, enrollNumber, generatedOn = new Date() }) {
 
       <table className="slip-info">
         <tbody>
-          <tr><th>Employee name</th><td>{p.name}</td><th>Employee ID</th><td>{p.accountId}</td></tr>
+          <tr><th>Employee name</th><td>{p.name}</td><th>Employee ID</th><td>{employeeCode || p.accountId}</td></tr>
           <tr><th>Email</th><td>{p.email}</td><th>Device ID</th><td>{enrollNumber ?? '—'}</td></tr>
           <tr><th>Pay period</th><td>1 – {lastDay} {monthName(p.month)}</td><th>Working days counted</th><td>{p.workingDays}</td></tr>
         </tbody>
@@ -147,8 +147,8 @@ export function PayslipDocument({ p, enrollNumber, generatedOn = new Date() }) {
 }
 
 /** The A4 document, hidden on screen and the only thing printed while it is mounted. */
-export function PayslipPrint({ p, enrollNumber }) {
-  return createPortal(<div className="print-root"><PayslipDocument p={p} enrollNumber={enrollNumber} /></div>, document.body);
+export function PayslipPrint({ p, enrollNumber, employeeCode }) {
+  return createPortal(<div className="print-root"><PayslipDocument p={p} enrollNumber={enrollNumber} employeeCode={employeeCode} /></div>, document.body);
 }
 
 /** Opens the print dialog ("Save as PDF"); the PDF is named after the month and the employee. */

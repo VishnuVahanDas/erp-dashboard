@@ -1079,7 +1079,7 @@ function PersonPayDialog({ me, person, onClose }) {
 
 /* ------------------------------------------------------------ payslips */
 
-function Payslip({ p, onDays, enrollNumber }) {
+function Payslip({ p, onDays, enrollNumber, employeeCode }) {
   const prorated = p.gross < p.fullGross;
   return (
     <article className="payslip">
@@ -1124,7 +1124,7 @@ function Payslip({ p, onDays, enrollNumber }) {
                 onClick={() => printPayslip(p)}><Icon name="log" size={15} />Download PDF</button>
       </div>
       {/* the A4 letterhead version: hidden on screen, the only thing printed */}
-      <PayslipPrint p={p} enrollNumber={enrollNumber} />
+      <PayslipPrint p={p} enrollNumber={enrollNumber} employeeCode={employeeCode} />
     </article>
   );
 }
@@ -1162,7 +1162,7 @@ export function EmployeePayslips({ me }) {
             {list.map((x) => <option key={x.month} value={x.month}>{monthLabel(x.month)} · {money(x.net)}</option>)}
           </select>
         </div>
-        {p && <Payslip p={p} onDays={setDays} enrollNumber={me.enrollNumber} />}
+        {p && <Payslip p={p} onDays={setDays} enrollNumber={me.enrollNumber} employeeCode={me.employeeCode} />}
       </section>
     </>)}
     {days && <DaysDialog me={me} line={days} onClose={() => setDays(null)} />}
