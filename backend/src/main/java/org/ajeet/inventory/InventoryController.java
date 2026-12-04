@@ -125,6 +125,32 @@ class InventoryController {
         return Map.of("ok", true);
     }
 
+    // ----------------------------------------------------------------- returns
+
+    /** Employee requests item return: {requestId, reason?}. */
+    @PostMapping("/returns")
+    ResponseEntity<Map<String, Object>> requestReturn(@CurrentAccount AuthService.Account me,
+                                                      @RequestBody(required = false) byte[] raw) {
+        JsonNode b = json.read(raw);
+        long id = inventory.requestReturn(me, b.path("requestId").asLong(0), b.path("reason").asString(""));
+        return ResponseEntity.status(201).body(Map.of("ok", true, "id", id));
+    }
+
+    /** In-charge: list pending returns. */
+    @GetMapping("/returns")
+    Map<String, List<InventoryService.Return>> returns(@CurrentAccount AuthService.Account me) {
+        return Map.of("returns", inventory.returns(me));
+    }
+
+    /** In-charge: inspect return and decide: {condition: 'good'|'damaged', note?}. */
+    @PostMapping("/returns/{id:[0-9]+}/inspect")
+    Map<String, Boolean> inspectReturn(@CurrentAccount AuthService.Account me, @PathVariable String id,
+                                      @RequestBody(required = false) byte[] raw) {
+        JsonNode b = json.read(raw);
+        inventory.inspectReturn(me, Long.parseLong(id), b.path("condition").asString(""), b.path("note").asString(""));
+        return Map.of("ok", true);
+    }
+
     private static int wholeNumber(JsonNode b, String field) {
         double v = JsonBody.number(b, field);
         if (v != Math.rint(v) || Math.abs(v) > Integer.MAX_VALUE) throw new IllegalArgumentException(field + " must be a whole number");

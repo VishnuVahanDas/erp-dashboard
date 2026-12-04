@@ -85,7 +85,7 @@ public class PayrollService {
                        double basic, double hra, double otherAllowance, double fullGross, double gross,
                        int workingDays, double missedHours, double correctionHours, String correctionNote,
                        double dayRate, double hourRate, double cut, double net, String paidOn,
-                       double overtimeDays, double overtimePay) {}
+                       double overtimeDays, double overtimePay, double bonus, double pf, double miscellaneous) {}
 
     public record SalaryInput(long accountId, double basic, double hra, double otherAllowance, String effectiveFrom) {}
 
@@ -319,6 +319,17 @@ public class PayrollService {
         if (hours != 0 && n.isEmpty()) throw new IllegalArgumentException("say why the hours are corrected");
         if (n.length() > MAX_NOTE) throw new IllegalArgumentException("note is too long");
         if (repo.correct(ym, accountId, hours, n) == 0) throw new IllegalArgumentException("no payroll line for that person");
+    }
+
+    /** Director adds bonus, PF, and miscellaneous deductions to a draft payslip line. */
+    @Transactional(rollbackFor = Exception.class)
+    public void addDeductions(YearMonth ym, long accountId, double bonus, double pf, double miscellaneous) {
+        repo.lockMonth(ym);
+        requireStatus(ym, "draft", "deductions updated");
+        if (bonus < 0 || pf < 0 || miscellaneous < 0)
+            throw new IllegalArgumentException("bonus, pf, and miscellaneous must be non-negative");
+        if (repo.addDeductions(ym, accountId, bonus, pf, miscellaneous) == 0)
+            throw new IllegalArgumentException("no payroll line for that person");
     }
 
     /** What blocks or warns before finalizing the month, plus its history (director). */

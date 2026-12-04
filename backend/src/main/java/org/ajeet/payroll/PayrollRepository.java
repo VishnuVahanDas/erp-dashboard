@@ -101,6 +101,10 @@ class PayrollRepository {
         // approved overtime paid in the month: net = gross - cut + ot_pay
         db.sql("ALTER TABLE payroll_lines ADD COLUMN IF NOT EXISTS ot_days NUMERIC(6,2) NOT NULL DEFAULT 0").update();
         db.sql("ALTER TABLE payroll_lines ADD COLUMN IF NOT EXISTS ot_pay NUMERIC(12,2) NOT NULL DEFAULT 0").update();
+        // bonus, pf, and miscellaneous deductions: net = gross - cut - pf - misc + (ot_pay + bonus)
+        db.sql("ALTER TABLE payroll_lines ADD COLUMN IF NOT EXISTS bonus NUMERIC(12,2) NOT NULL DEFAULT 0").update();
+        db.sql("ALTER TABLE payroll_lines ADD COLUMN IF NOT EXISTS pf NUMERIC(12,2) NOT NULL DEFAULT 0").update();
+        db.sql("ALTER TABLE payroll_lines ADD COLUMN IF NOT EXISTS miscellaneous NUMERIC(12,2) NOT NULL DEFAULT 0").update();
         // append-only history of a run: finalized, reopened (back to draft, with the reason), paid
         db.sql("""
                 CREATE TABLE IF NOT EXISTS payroll_run_events (
@@ -302,7 +306,7 @@ class PayrollRepository {
                         SELECT to_char(l.month, 'YYYY-MM'), r.status, l.account_id, COALESCE(NULLIF(a.full_name,''), a.email),
                                a.email, l.linked, l.basic, l.hra, l.other_allowance, l.full_gross, l.gross, l.working_days,
                                l.missed_h, l.correction_h, l.correction_note, l.day_rate, l.hour_rate, l.cut, l.net,
-                               r.paid_on::text, l.ot_days, l.ot_pay
+                               r.paid_on::text, l.ot_days, l.ot_pay, l.bonus, l.pf, l.miscellaneous
                         FROM payroll_lines l
                         JOIN payroll_runs r ON r.month = l.month
                         JOIN accounts a ON a.id = l.account_id
@@ -312,7 +316,7 @@ class PayrollRepository {
                         rs.getString(5), rs.getBoolean(6), rs.getDouble(7), rs.getDouble(8), rs.getDouble(9), rs.getDouble(10),
                         rs.getDouble(11), rs.getInt(12), rs.getDouble(13), rs.getDouble(14), rs.getString(15),
                         rs.getDouble(16), rs.getDouble(17), rs.getDouble(18), rs.getDouble(19), rs.getString(20),
-                        rs.getDouble(21), rs.getDouble(22)))
+                        rs.getDouble(21), rs.getDouble(22), rs.getDouble(23), rs.getDouble(24), rs.getDouble(25)))
                 .list();
     }
 
@@ -488,6 +492,15 @@ class PayrollRepository {
                             net = GREATEST(0, gross - ROUND(hour_rate * GREATEST(0, missed_h + ?::numeric), 2)) + ot_pay
                         WHERE month = ? AND account_id = ?""")
                 .params(hours, note, hours, hours, Date.valueOf(ym.atDay(1)), accountId).update();
+    }
+
+    /** Director adds bonus, PF, and miscellaneous deductions to a line; recomputes net. 0 = no such line. */
+    int addDeductions(YearMonth ym, long accountId, double bonus, double pf, double miscellaneous) {
+        return db.sql("""
+                        UPDATE payroll_lines SET bonus = ?, pf = ?, miscellaneous = ?,
+                            net = GREATEST(0, gross - cut - ? - ?) + ot_pay + ?
+                        WHERE month = ? AND account_id = ?""")
+                .params(bonus, pf, miscellaneous, pf, miscellaneous, bonus, Date.valueOf(ym.atDay(1)), accountId).update();
     }
 
     void finalizeRun(YearMonth ym, long by) {
