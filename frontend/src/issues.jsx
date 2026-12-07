@@ -24,7 +24,7 @@ function IssueTable({ rows, onOpen, empty }) {
           {rows.map((i) => (
             <tr key={i.id}>
               <td><b>{i.subject}</b><small className="sub reason" title={i.description || ''}>against {i.against}</small></td>
-              <td><div className="who"><Avatar label={i.creatorName} /><span>{i.creatorName}</span></div></td>
+              <td><div className="who"><Avatar label={i.creatorName} accountId={i.createdBy} /><span>{i.creatorName}</span></div></td>
               <td>{i.assignedName || <span className="dim">unassigned</span>}</td>
               <td><span className={`pill ${STATUS_PILL[i.status] || 'idle'}`}>{STATUS_LABEL[i.status] || i.status}</span></td>
               <td className="mono dim">{fmtStamp(i.updatedAt)}</td>

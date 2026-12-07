@@ -339,7 +339,7 @@ function ThreadRow({ me, t, showName, onOpen }) {
   return (
     <tr className="mbo-row" onClick={() => onOpen(t.id)}>
       {showName && (
-        <td><div className="who"><Avatar label={t.employeeName} /><span>{t.employeeName}<small>{t.employeeEmail}</small></span></div></td>
+        <td><div className="who"><Avatar label={t.employeeName} accountId={t.employeeId} /><span>{t.employeeName}<small>{t.employeeEmail}</small></span></div></td>
       )}
       <td>{w ? <><b>Week {w.weekNo}</b><small className="sub">{w.range}</small></> : <span className="dim">—</span>}</td>
       <td>

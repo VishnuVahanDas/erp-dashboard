@@ -71,7 +71,7 @@ function OrgCard({ idx, id, me, focus, projects, onFocus }) {
   return (
     <button type="button" className={`org-card ${id === focus ? 'focus' : ''} ${id === me.id ? 'me' : ''}`}
             onClick={() => onFocus(id)} title={id === focus ? undefined : `Centre the chart on ${p.name}`}>
-      <Avatar label={p.name} />
+      <Avatar label={p.name} accountId={id} />
       <span className="org-card-body">
         <b>{p.name}{id === me.id && <em> (you)</em>}</b>
         {(p.designation || staff) && <span className={p.designation ? '' : 'dim'}>{p.designation || 'No designation'}</span>}
@@ -172,7 +172,7 @@ function Search({ people, onPick }) {
           {hits.map((p) => (
             <li key={p.id}>
               <button type="button" onClick={() => pick(p.id)}>
-                <Avatar label={p.name} />
+                <Avatar label={p.name} accountId={p.id} />
                 <span><b>{p.name}</b><small>{[p.designation, p.employeeCode && `ID ${p.employeeCode}`].filter(Boolean).join(' · ') || '—'}</small></span>
               </button>
             </li>

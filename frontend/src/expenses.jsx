@@ -64,7 +64,7 @@ function ExpenseTable({ rows, showName, actions, empty }) {
         <tbody>
           {rows.map((r) => (
             <tr key={r.id}>
-              {showName && <td><div className="who"><Avatar label={r.name} /><span>{r.name}<small>{r.email}</small></span></div></td>}
+              {showName && <td><div className="who"><Avatar label={r.name} accountId={r.accountId} /><span>{r.name}<small>{r.email}</small></span></div></td>}
               <td><b>{r.type}</b>{r.remark && <small className="sub reason" title={r.remark}>{r.remark}</small>}</td>
               <td className="mono strong">{rs(r.amount)}</td>
               <td>{r.receiverName}</td>
@@ -92,7 +92,7 @@ function ExpenseTable({ rows, showName, actions, empty }) {
 function ClaimCard({ r, me, setError, children }) {
   return (
     <div className="leave-card">
-      <div className="who"><Avatar label={r.name} /><span>{r.name}<small>submitted {fmtStamp(r.createdAt)}</small></span></div>
+      <div className="who"><Avatar label={r.name} accountId={r.accountId} /><span>{r.name}<small>submitted {fmtStamp(r.createdAt)}</small></span></div>
       <div className="leave-what"><b>{rs(r.amount)}</b><span className="muted">{r.type}</span></div>
       {r.remark && <p title={r.remark}>{r.remark}</p>}
       <small className="sub">Pay to {r.receiverName}{r.approverName ? ` · approved by ${r.approverName}` : ''}</small>
