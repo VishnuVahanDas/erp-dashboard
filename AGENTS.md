@@ -52,7 +52,10 @@ backend/   Java 25, Spring Boot 4.1 (webmvc, jdbc, actuator), Maven wrapper
                                  cuts is PayrollRules.SHIFT_MIN = 8:30 h); payroll pays approved days
     inventory/Inventory{Controller,Service,Repository}  /inventory/* items + stock, item requests, the in-charge
                                  list (own tables; in-charge is a list directors keep, not a role); approve
-                                 locks the item row (FOR UPDATE) before taking stock
+                                 locks the item row (FOR UPDATE) before taking stock; returns are inspected
+                                 by the in-charge (good -> back in stock, damaged -> written off)
+    expenses/Expenses{Controller,Service,Repository}  /expenses/* expense claims (own tables); a director or
+                                 the claimant's manager decides, never their own
   src/test/java/org/ajeet/       unit tests for the pay, leave and overtime rules
 tools/parity/  API snapshot + diff, to prove a backend refactor changes no response
 frontend/  React 19 + Vite 6, plain JSX, no router or state library
@@ -68,6 +71,7 @@ frontend/  React 19 + Vite 6, plain JSX, no router or state library
   src/overtime.jsx  overtime claims (employee, in Payslips) and Payroll → Overtime (approve / decline / grant)
   src/inventory.jsx  Inventory tab: own requests + confirm receipt (employee), in-charge desk (requests,
                  items & stock), read-only history (director / manager), in-charge list (director)
+  src/expenses.jsx  Expenses tab: own claims (employee), team / all claims to approve (manager / director)
   src/orgchart.jsx  Org chart tab (all roles): centred on one person (managers above, peers beside, team
                  below), per-card team toggle, levels over 4 people wrap into a box of rows, search; directors also see the "no reporting manager" list
   src/notify.jsx   notifications bell (GET /api/notifications)

@@ -29,7 +29,8 @@ web-dashboard/
 │       ├── payroll/Payroll{Controller,Service,Repository}.java  salaries, holidays, monthly payroll runs, payslips
 │       ├── payroll/PayrollRules.java       the pay rules (no database; unit-tested)
 │       ├── overtime/Overtime{Controller,Service,Repository}.java  overtime claims and approvals (quarter-day tiers)
-│       └── inventory/Inventory{Controller,Service,Repository}.java  items, stock, item requests, in-charges
+│       ├── inventory/Inventory{Controller,Service,Repository}.java  items, stock, item requests, returns, in-charges
+│       └── expenses/Expenses{Controller,Service,Repository}.java  expense claims and approvals
 ├── tools/parity/        API snapshot + diff (see Testing)
 └── frontend/            React 19 + Vite 6 (Node 22, see .nvmrc)
 ```
@@ -432,6 +433,22 @@ zero.
 | GET  | `/api/inventory/incharges` | director | `{incharges}` |
 | POST | `/api/inventory/incharges` | director | `{accountId}` (an active account) |
 | DELETE | `/api/inventory/incharges/{accountId}` | director | removes them from the list |
+| POST | `/api/inventory/returns` | requester | `{requestId, reason?}`: hand back a delivered item |
+| GET  | `/api/inventory/returns` | in-charge | returns waiting for inspection |
+| POST | `/api/inventory/returns/{id}/inspect` | in-charge | `{condition: good \| damaged, note?}`: good puts the stock back, damaged writes it off |
+
+**Expenses:** anyone signed in submits an expense claim (category, amount up
+to ₹10,00,000, optional description) on the **Expenses** tab. A director (anyone)
+or the claimant's reporting manager approves or rejects it, with a reason to
+reject; nobody decides their own claim, and the first decision wins. Managers
+see their reportees' claims, directors everyone's.
+
+| Method | Path | Who | Body / result |
+| ------ | ---- | --- | ------------- |
+| POST | `/api/expenses` | signed in | `{category, amount, description?}` |
+| GET  | `/api/expenses/my` | signed in | `{expenses}`: own claims |
+| GET  | `/api/expenses` | director (all), manager (reportees) | `{expenses}` |
+| POST | `/api/expenses/{id}/approve`, `/reject` | director, the claimant's manager (never own) | `{note}`: optional to approve, required to reject |
 
 **Missed punches:** a past day with an odd number of device punches (checked in
 but never out, or out without an in) counts as incomplete. For the last 31 days
@@ -483,7 +500,8 @@ can start first. If you change one, change the other repo too.
 | `punch_fixes` — approved missed-punch fixes (never written to `punches`) | dashboard | dashboard |
 | `payroll_salaries`, `payroll_recommendations`, `payroll_holidays`, `payroll_runs`, `payroll_lines`, `payroll_run_events` (reads `punches`, `leave_requests`, `punch_fixes`, `overtime_claims`) | dashboard | dashboard |
 | `overtime_claims` — overtime claims and approvals (reads `punches`, `punch_fixes`) | dashboard | dashboard |
-| `inventory_incharges`, `inventory_items`, `inventory_requests` — items, stock and item requests | dashboard | dashboard |
+| `inventory_incharges`, `inventory_items`, `inventory_requests`, `inventory_returns` — items, stock, item requests and returns | dashboard | dashboard |
+| `expenses`, `expense_categories` — expense claims and approvals | dashboard | dashboard |
 
 ## Local dev with production data
 

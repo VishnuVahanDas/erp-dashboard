@@ -67,8 +67,9 @@ function DecideDialog({ me, expense: e, mode, onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   const reject = mode === 'reject';
 
-  const submit = async (e) => {
-    e.preventDefault();
+  // `e` is the expense, so the form event gets another name
+  const submit = async (ev) => {
+    ev.preventDefault();
     setBusy(true); setError(null);
     try {
       await call('POST', `/api/expenses/${e.id}/${mode}`, { note }, me.token);
@@ -126,7 +127,7 @@ function ExpensesTable({ expenses, me, isDirector, onDecide }) {
                   <td>{e.decidedBy || '—'}<small className="sub">{e.decidedAt ? fmtStamp(e.decidedAt) : ''}</small>
                     {e.decisionNote && <small className="sub reason" title={e.decisionNote}>"{e.decisionNote}"</small>}</td>
                   <td className="row-act">
-                    {(isDirector || e.accountId !== me.id) && e.status === 'pending' && (
+                    {e.accountId !== me.id && e.status === 'pending' && (
                       <div className="leave-act">
                         <button className="btn danger small" onClick={() => onDecide(e, 'reject')}>Reject</button>
                         <button className="btn primary small" onClick={() => onDecide(e, 'approve')}><Icon name="approve" size={14} />Approve</button>
@@ -165,9 +166,9 @@ export function EmployeeExpenses({ me }) {
         <button className="btn primary small" onClick={() => setSubmitting(true)}><Icon name="plus" size={15} />Submit claim</button>
       </div>
       {pending > 0 && <div className="inline pay-note">
-        <Icon name="warn" size={16} />{pending} pending claim{pending === 1 ? '' : 's'} · {money(total)} awaiting approval
+        <Icon name="clock" size={16} />{pending} pending claim{pending === 1 ? '' : 's'} · {money(total)} awaiting approval
       </div>}
-      <ExpensesTable expenses={expenses} me={me} isDirector={false} onDecide={setDeciding} />
+      <ExpensesTable expenses={expenses} me={me} isDirector={false} onDecide={(e, mode) => setDeciding({ e, mode })} />
     </section>
     {submitting && <SubmitDialog me={me} onClose={() => setSubmitting(false)} onDone={(m) => { setSubmitting(false); flash(m); load(); }} />}
     {deciding && <DecideDialog me={me} expense={deciding.e} mode={deciding.mode} onClose={() => setDeciding(null)} onDone={(m) => { setDeciding(null); flash(m); load(); }} />}
@@ -194,7 +195,7 @@ export function ManagerExpenses({ me, isDirector }) {
         <h3>{isDirector ? 'All' : 'Team'} expense claims</h3>
       </div>
       <div className="stats">
-        <Stat label="Pending" value={pending.length} icon="warn" foot={`${money(pending.reduce((s, e) => s + e.amount, 0))} waiting`} />
+        <Stat label="Pending" value={pending.length} icon="clock" foot={`${money(pending.reduce((s, e) => s + e.amount, 0))} waiting`} />
         <Stat label="Total" value={money(total)} icon="money" foot={`${expenses.length} claim${expenses.length === 1 ? '' : 's'}`} />
       </div>
       <ExpensesTable expenses={expenses} me={me} isDirector={isDirector} onDecide={(e, mode) => setDeciding({ e, mode })} />

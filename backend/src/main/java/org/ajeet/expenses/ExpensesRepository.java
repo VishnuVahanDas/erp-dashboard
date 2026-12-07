@@ -64,6 +64,16 @@ class ExpensesRepository {
                 .list();
     }
 
+    /** Who submitted the claim, or null when there's no such expense. */
+    Long ownerOf(long id) {
+        return db.sql("SELECT account_id FROM expenses WHERE id = ?").params(id).query(Long.class).optional().orElse(null);
+    }
+
+    boolean reportsTo(long employeeId, long managerId) {
+        return db.sql("SELECT 1 FROM reporting_lines WHERE employee_id = ? AND manager_id = ? LIMIT 1")
+                .params(employeeId, managerId).query(Integer.class).optional().isPresent();
+    }
+
     // ------------------------------------------------- write
 
     long insertExpense(long accountId, String category, double amount, String description) {

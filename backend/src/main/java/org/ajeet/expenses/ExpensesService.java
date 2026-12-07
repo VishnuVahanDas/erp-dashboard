@@ -50,8 +50,7 @@ public class ExpensesService {
 
     @Transactional(rollbackFor = Exception.class)
     public void approve(AuthService.Account who, long expenseId, String note) {
-        if (!who.has(AuthService.DIRECTOR) && !who.has(AuthService.MANAGER))
-            throw new Forbidden("director or manager role required");
+        requireCanDecide(who, expenseId);
         String n = note == null ? "" : note.trim();
         if (n.length() > MAX_DESC) throw new IllegalArgumentException("note is too long");
         if (repo.approveExpense(expenseId, who.id(), n) == 0)
@@ -60,12 +59,24 @@ public class ExpensesService {
 
     @Transactional(rollbackFor = Exception.class)
     public void reject(AuthService.Account who, long expenseId, String note) {
-        if (!who.has(AuthService.DIRECTOR) && !who.has(AuthService.MANAGER))
-            throw new Forbidden("director or manager role required");
+        requireCanDecide(who, expenseId);
         String n = note == null ? "" : note.trim();
         if (n.isEmpty()) throw new IllegalArgumentException("say why the expense is rejected");
         if (n.length() > MAX_DESC) throw new IllegalArgumentException("note is too long");
         if (repo.rejectExpense(expenseId, who.id(), n) == 0)
             throw new IllegalArgumentException("expense not found or not pending");
+    }
+
+    /**
+     * A director, or the claimant's reporting manager, decides a claim; nobody decides their own.
+     * Same rule as punch fixes, leave and overtime.
+     */
+    private void requireCanDecide(AuthService.Account who, long expenseId) {
+        Long owner = repo.ownerOf(expenseId);
+        if (owner == null) throw new IllegalArgumentException("expense not found");
+        if (owner == who.id()) throw new Forbidden("you can't decide your own expense claim");
+        if (who.has(AuthService.DIRECTOR)) return;
+        if (!who.has(AuthService.MANAGER) || !repo.reportsTo(owner, who.id()))
+            throw new Forbidden("only a director or this person's manager can decide this claim");
     }
 }
