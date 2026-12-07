@@ -66,7 +66,7 @@ function ExpenseRow({ e, me, onSelect }) {
   );
 }
 
-export function MyExpenses({ me }) {
+export function ExpensesTab({ me }) {
   const people = usePeople(me.token);
   const [list, setList] = useState([]);
   const [openForm, setOpenForm] = useState(false);
