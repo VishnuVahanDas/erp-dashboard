@@ -9,8 +9,8 @@ function PhotoUpload({ me, onUpload }) {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 100 * 1024) {
-      setError('Photo must be under 100 KB');
+    if (file.size > 150 * 1024) {
+      setError('Photo must be under 150 KB');
       return;
     }
 
@@ -75,7 +75,7 @@ function PhotoUpload({ me, onUpload }) {
             style={{ cursor: 'pointer' }}
           />
           <small style={{ display: 'block', marginTop: '4px', color: 'var(--muted)' }}>
-            JPG or PNG, under 100 KB
+            JPG or PNG, under 150 KB
           </small>
           {error && <small style={{ display: 'block', marginTop: '4px', color: 'var(--red)' }}>{error}</small>}
         </div>
@@ -99,8 +99,8 @@ export function ProfileMenu({ me, onPhotoChange }) {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 100 * 1024) {
-      setError('Photo must be under 100 KB');
+    if (file.size > 150 * 1024) {
+      setError('Photo must be under 150 KB');
       return;
     }
 
@@ -239,7 +239,7 @@ export function ProfileMenu({ me, onPhotoChange }) {
           )}
 
           <small style={{ display: 'block', color: 'var(--muted)', fontSize: '11px', marginTop: '8px' }}>
-            JPG or PNG, under 100 KB
+            JPG or PNG, under 150 KB
           </small>
         </div>
       )}

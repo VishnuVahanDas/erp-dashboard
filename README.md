@@ -173,7 +173,7 @@ set for them still shows).
 
 Employees can upload a profile photo (optional) on **My dashboard**. The photo
 replaces initials everywhere it appears (org chart, People, leave and expense
-queues, etc). Any signed-in user can view a colleague's photo. Upload is **100 KB
+queues, etc). Any signed-in user can view a colleague's photo. Upload is **150 KB
 max** per person; directors can remove any photo; employees can remove their own.
 Photos are stored in the database and cached by the browser for 24 hours.
 
@@ -182,7 +182,7 @@ Photos are stored in the database and cached by the browser for 24 hours.
 | POST | `/api/auth/login` | anyone | `{email, password}` → account + `roles` + `token` |
 | POST | `/api/auth/password` | signed in | `{current, next}` |
 | GET  | `/api/photos/{accountId}` | signed in | binary image data (or 404 if no photo); jpeg, cached 24 h |
-| POST | `/api/photos` | signed in | multipart: `photo` field, under 100 KB; uploads for the current user |
+| POST | `/api/photos` | signed in | multipart: `photo` field, under 150 KB; uploads for the current user |
 | DELETE | `/api/photos/{accountId}` | account owner, director | remove a photo |
 | GET  | `/api/attendance/my` | employee | own punches, plus approved fixes as entries with `addedBy` (the approver) |
 | GET  | `/api/attendance/team[?range=today]` | manager | reportees' punches (+ approved fixes, as above) |

@@ -15,7 +15,7 @@ import java.util.Optional;
 @Service
 public class PhotoService {
 
-    private static final int MAX_SIZE_KB = 100;
+    private static final int MAX_SIZE_KB = 150;
     private static final int MAX_SIZE_BYTES = MAX_SIZE_KB * 1024;
 
     private final PhotoRepository repo;
