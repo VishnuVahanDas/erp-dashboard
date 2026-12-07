@@ -11,6 +11,7 @@ const ICON = {
   leave: 'calendar', 'leave-decided': 'calendar', fix: 'clock', 'fix-decided': 'clock', 'missed-punch': 'clock',
   recommendation: 'money', salary: 'money', mbo: 'chat', overtime: 'bolt', 'overtime-decided': 'bolt',
   inventory: 'box', 'inventory-approved': 'box', 'inventory-decided': 'box',
+  expense: 'money', 'expense-decided': 'money', 'expense-receive': 'money', 'expense-pay': 'money', issue: 'chat',
 };
 
 export function NotificationBell({ me, role, onGo }) {

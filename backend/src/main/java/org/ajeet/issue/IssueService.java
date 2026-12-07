@@ -46,6 +46,26 @@ public class IssueService {
                 """, me.id(), me.id(), me.id());
     }
 
+    /**
+     * The issues for the dashboard being viewed: as employee the ones they raised or are assigned,
+     * as manager their reportees' plus the ones assigned to them, as director all. Without a role:
+     * all they may see.
+     */
+    public List<Issue> listVisible(AuthService.Account me, String as) {
+        if (as == null || as.isBlank()) return listVisible(me);
+        if (!AuthService.ROLES.contains(as) || !me.has(as)) throw new Forbidden("you don't have the " + as + " role");
+        if (as.equals(AuthService.DIRECTOR)) return repo.issues("true");
+        if (as.equals(AuthService.MANAGER))
+            return repo.issues("i.created_by IN (SELECT employee_id FROM reporting_lines WHERE manager_id = ?) "
+                    + "OR i.assigned_to = ?", me.id(), me.id());
+        return repo.issues("i.created_by = ? OR i.assigned_to = ?", me.id(), me.id());
+    }
+
+    /** Unresolved issues assigned to this person (the bell). */
+    public List<Issue> assignedOpen(long accountId) {
+        return repo.issues("i.assigned_to = ? AND i.status <> 'resolved'", accountId);
+    }
+
     /** One issue, for someone who may see it: the same people who may update it. */
     public Issue detail(AuthService.Account who, long id) {
         Issue issue = require(id);

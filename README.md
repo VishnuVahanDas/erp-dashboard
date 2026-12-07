@@ -30,7 +30,7 @@ web-dashboard/
 │       ├── payroll/PayrollRules.java       the pay rules (no database; unit-tested)
 │       ├── overtime/Overtime{Controller,Service,Repository}.java  overtime claims and approvals (quarter-day tiers)
 │       ├── inventory/Inventory{Controller,Service,Repository}.java  items, stock, item requests, in-charges
-│       ├── expense/Expense{Controller,Service,Repository}.java  expense claims, receipts, accounts, receiver
+│       ├── expense/Expense{Controller,Service,Repository}.java  expense claims, receipts, accountants, receiver
 │       └── issue/Issue{Controller,Service,Repository}.java  issues / complaints and their status history
 ├── tools/parity/        API snapshot + diff (see Testing)
 └── frontend/            React 19 + Vite 6 (Node 22, see .nvmrc)
@@ -122,7 +122,7 @@ There is no self sign-up. Accounts are created inside the portal:
 | Manager  | See attendance of the people who report to them; add **employees** only (must name at least one reporting manager); set a reportee's personal leave quota. |
 | Employee | See their own attendance. Every account is an employee, except a director who is only a director (not on the staff): for a director the Employee role can be unticked, which removes their My dashboard and the "No employee ID / No designation" placeholders on the org chart. Removing Director from such a person makes them an employee again. |
 | Inventory in-charge | Not a role but a list a director keeps (**Inventory → Inventory in-charges**); any account can be on it. Keeps the items and stock and approves or declines item requests (never their own). |
-| Accounts | A role a director ticks in the person dialog, on top of the others; no dashboard of its own. Marks approved expense claims paid or unpaid (Expenses tab) and may open any claim. |
+| Accountant | Not a role but a list a director keeps (**Expenses → Accountants** on the director dashboard); any account can be on it. Pays approved expense claims or declines them with a reason (never a claim that is theirs or pays them) and may open any claim. |
 
 One person can hold several roles; the sidebar switcher changes the dashboard
 (the last choice is remembered per browser). An employee can report to several
@@ -434,36 +434,53 @@ zero.
 remark (project / tag), amount, the **receiver** (the person to be paid, you by
 default; any active person) and an optional receipt (photo, PDF..., up to 5 MB,
 stored in the database). The claimant's reporting manager or a director approves
-or rejects it (nobody decides their own claim); the **accounts** team then marks
-it paid or unpaid, and the receiver confirms they received it (or not), which
-completes it. The Expenses tab lists your own claims and the ones waiting on you
-as receiver; managers also see their reportees' claims, directors everyone's,
-and the accounts role gets an "Awaiting accounts" queue above. A claim and its
-receipt can be opened only by the claimant, the receiver, a director, the
-accounts team and the claimant's managers.
+or rejects it (nobody decides their own claim); an **accountant** then pays it
+or declines it with a reason, and the receiver confirms they received it (or
+not), which completes it. Accountants work like the inventory in-charges: a list
+a director keeps (**Expenses → Accountants**), not a role, and an accountant
+never pays a claim that is theirs or pays them (another accountant does).
+`pending → accounts_review → receiver_pending → completed`; a manager's or an
+accountant's decline ends it as `cancelled`. Each dashboard's Expenses tab shows
+its part of that flow: on My dashboard your own claims, the ones paid to you and
+"Did you receive the money?" to confirm; on the manager / director dashboard an
+"Awaiting your decision" queue (Approve / Decline, with the bill) above the
+team's (director: everyone's) claims, with the number waiting on the tab. An
+accountant also gets "Accountant · approved claims to pay" (Paid / Decline) on
+whichever dashboard they open. The bell announces each step: a new claim to its
+approvers, the decision to the claimant, a claim to pay to the accountants, the
+payment to the receiver and an accountant's decline to the claimant. A claim and
+its receipt can be opened only by the claimant, the receiver, a director, the
+accountants and the claimant's managers.
 
 | Method | Path | Who | Body / result |
 | ------ | ---- | --- | ------------- |
-| GET  | `/api/expenses` | signed in | `{expenses}`: own (employee); own + reportees' (manager); all (director) |
+| GET  | `/api/expenses?as=employee\|manager\|director` | signed in (a role you hold) | `{expenses, accountant}` (`accountant`: you are on the list) for that dashboard: own + paid to you (employee); reportees' (manager); all (director). Without `as`: own; own + reportees' (manager); all (director) |
 | GET  | `/api/expenses/receive-queue` | signed in | claims waiting on you as receiver |
-| GET  | `/api/expenses/accounts` | accounts | approved claims to mark paid / unpaid |
+| GET  | `/api/expenses/accounts` | accountant | `{expenses}`: approved claims waiting to be paid |
 | GET  | `/api/expenses/{id}` | see above | `{expense, attachments}` |
 | GET  | `/api/expenses/{id}/attachment/{attachmentId}` | see above | the receipt file |
 | POST | `/api/expenses` | signed in | multipart form: `type, remark?, amount, receiverId, attachment?` → `{id}` |
 | POST | `/api/expenses/{id}/approve`, `/reject` | claimant's manager or a director (never own) | `{note?}` while pending |
-| POST | `/api/expenses/{id}/mark-paid` | accounts | `{status: paid \| unpaid}` |
+| POST | `/api/expenses/{id}/mark-paid` | accountant (never a claim that is theirs or pays them) | `{status: paid \| unpaid, note?}`; paid → the receiver confirms next, unpaid declines it (the note says why) |
 | POST | `/api/expenses/{id}/confirm-receipt` | the receiver | `{status: received \| not_received}` |
+| GET  | `/api/expenses/accountants` | director | `{accountants: [{id, name, email, status, addedBy, addedAt}]}` |
+| POST | `/api/expenses/accountants` | director | `{accountId}` (an active account) |
+| DELETE | `/api/expenses/accountants/{accountId}` | director | removes them from the list |
 
 **Issues:** anyone signed in registers an issue or complaint on the **Issues**
 tab: subject, against (a person or department), description and optionally a
 person to handle it. It starts **on hold**, moves to **in progress** and ends
 **resolved**; each change is kept with who made it, when and an optional
 comment. An issue is seen and updated by a director, the person who raised it,
-the person it's assigned to and the issuer's reporting managers.
+the person it's assigned to and the issuer's reporting managers. On My
+dashboard the tab shows the issues you raised and "Assigned to you"; on the
+manager dashboard the team's issues plus the ones assigned to you, on the
+director dashboard all, with the open ones first and their number on the tab.
+The bell tells the assignee about an unresolved issue.
 
 | Method | Path | Who | Body / result |
 | ------ | ---- | --- | ------------- |
-| GET  | `/api/issues` | signed in | `{issues}` you may see (all for a director) |
+| GET  | `/api/issues?as=employee\|manager\|director` | signed in (a role you hold) | `{issues}` for that dashboard: raised by or assigned to you (employee); reportees' + assigned to you (manager); all (director). Without `as`: all you may see |
 | GET  | `/api/issues/{id}` | see above | `{issue, comments}` (the status history) |
 | POST | `/api/issues` | signed in | `{subject, against, description?, assignedTo?}` → `{id}` |
 | POST | `/api/issues/{id}/status` | see above | `{status: hold \| on \| resolved, comment?}` |
@@ -520,6 +537,8 @@ can start first. If you change one, change the other repo too.
 | `payroll_salaries`, `payroll_recommendations`, `payroll_holidays`, `payroll_runs`, `payroll_lines`, `payroll_run_events` (reads `punches`, `leave_requests`, `punch_fixes`, `overtime_claims`) | dashboard | dashboard |
 | `overtime_claims` — overtime claims and approvals (reads `punches`, `punch_fixes`) | dashboard | dashboard |
 | `inventory_incharges`, `inventory_items`, `inventory_requests` — items, stock and item requests | dashboard | dashboard |
+| `expense_accountants`, `expense_requests`, `expense_attachments` — expense claims, receipts and who pays them | dashboard | dashboard |
+| `issues`, `issue_comments` — issues and their status history | dashboard | dashboard |
 
 ## Local dev with production data
 

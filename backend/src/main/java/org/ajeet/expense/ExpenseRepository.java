@@ -7,7 +7,7 @@ import org.springframework.stereotype.Repository;
 import java.util.List;
 
 /**
- * SQL for expenses (tables expense_requests, expense_attachments, expense_decisions).
+ * SQL for expenses (tables expense_accountants, expense_requests, expense_attachments).
  * Creates its tables at startup; after accounts (references them).
  */
 @Repository
@@ -18,6 +18,13 @@ class ExpenseRepository {
 
     ExpenseRepository(JdbcClient db) {
         this.db = db;
+        // the people who pay approved claims: a list directors keep, like the inventory in-charges
+        db.sql("""
+                CREATE TABLE IF NOT EXISTS expense_accountants (
+                    account_id BIGINT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+                    added_by   BIGINT REFERENCES accounts(id) ON DELETE SET NULL,
+                    added_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+                )""").update();
         db.sql("""
                 CREATE TABLE IF NOT EXISTS expense_requests (
                     id              BIGSERIAL PRIMARY KEY,
@@ -39,6 +46,8 @@ class ExpenseRepository {
                     receipt_status  TEXT CHECK (receipt_status IN ('received','not_received')),
                     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
                 )""").update();
+        // the accountant's reason when they decline to pay
+        db.sql("ALTER TABLE expense_requests ADD COLUMN IF NOT EXISTS accounts_note TEXT NOT NULL DEFAULT ''").update();
         db.sql("CREATE INDEX IF NOT EXISTS expense_requests_account ON expense_requests (account_id, created_at)").update();
         db.sql("CREATE INDEX IF NOT EXISTS expense_requests_receiver ON expense_requests (receiver_id, status)").update();
         db.sql("CREATE INDEX IF NOT EXISTS expense_requests_status ON expense_requests (status)").update();
@@ -54,6 +63,35 @@ class ExpenseRepository {
         db.sql("CREATE INDEX IF NOT EXISTS expense_attachments_request ON expense_attachments (request_id)").update();
     }
 
+    // ----------------------------------------------------------- accountants
+
+    boolean isAccountant(long accountId) {
+        return db.sql("SELECT 1 FROM expense_accountants WHERE account_id = ?")
+                .params(accountId).query(Integer.class).optional().isPresent();
+    }
+
+    List<ExpenseService.Accountant> accountants() {
+        return db.sql("""
+                        SELECT a.id, COALESCE(NULLIF(a.full_name,''), a.email), a.email, a.status,
+                               COALESCE(NULLIF(b.full_name,''), b.email), (EXTRACT(EPOCH FROM x.added_at) * 1000)::bigint
+                        FROM expense_accountants x
+                        JOIN accounts a ON a.id = x.account_id
+                        LEFT JOIN accounts b ON b.id = x.added_by
+                        ORDER BY 2""")
+                .query((rs, n) -> new ExpenseService.Accountant(rs.getLong(1), rs.getString(2), rs.getString(3),
+                        rs.getString(4), rs.getString(5), rs.getLong(6)))
+                .list();
+    }
+
+    void addAccountant(long accountId, long by) {
+        db.sql("INSERT INTO expense_accountants (account_id, added_by) VALUES (?, ?) ON CONFLICT DO NOTHING")
+                .params(accountId, by).update();
+    }
+
+    int removeAccountant(long accountId) {
+        return db.sql("DELETE FROM expense_accountants WHERE account_id = ?").params(accountId).update();
+    }
+
     // ----------------------------------------------------------------- reads
 
     List<ExpenseService.ExpenseRequest> requests(String where, Object... params) {
@@ -62,7 +100,7 @@ class ExpenseRepository {
                                r.type, r.remark, r.amount, r.receiver_id, COALESCE(NULLIF(rec.full_name,''), rec.email),
                                r.status, r.approved_by, COALESCE(NULLIF(apr.full_name,''), apr.email),
                                r.approval_note, r.decided_by, COALESCE(NULLIF(dec.full_name,''), dec.email),
-                               r.decided_status, r.received_by, r.receipt_status,
+                               r.decided_status, r.accounts_note, r.received_by, r.receipt_status,
                                (EXTRACT(EPOCH FROM r.created_at) * 1000)::bigint,
                                (EXTRACT(EPOCH FROM r.approved_at) * 1000)::bigint,
                                (EXTRACT(EPOCH FROM r.decided_at) * 1000)::bigint,
@@ -78,37 +116,14 @@ class ExpenseRepository {
                         rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getString(4),
                         rs.getString(5), rs.getString(6), rs.getBigDecimal(7), rs.getLong(8), rs.getString(9),
                         rs.getString(10), rs.getLong(11), rs.getString(12), rs.getString(13),
-                        rs.getLong(14), rs.getString(15), rs.getString(16), rs.getLong(17), rs.getString(18),
-                        rs.getLong(19), rs.getLong(20), rs.getLong(21), rs.getLong(22)))
+                        rs.getLong(14), rs.getString(15), rs.getString(16), rs.getString(17),
+                        rs.getLong(18), rs.getString(19),
+                        rs.getLong(20), rs.getLong(21), rs.getLong(22), rs.getLong(23)))
                 .list();
     }
 
     ExpenseService.ExpenseRequest getById(long id) {
-        return db.sql("""
-                        SELECT r.id, r.account_id, COALESCE(NULLIF(a.full_name,''), a.email), a.email,
-                               r.type, r.remark, r.amount, r.receiver_id, COALESCE(NULLIF(rec.full_name,''), rec.email),
-                               r.status, r.approved_by, COALESCE(NULLIF(apr.full_name,''), apr.email),
-                               r.approval_note, r.decided_by, COALESCE(NULLIF(dec.full_name,''), dec.email),
-                               r.decided_status, r.received_by, r.receipt_status,
-                               (EXTRACT(EPOCH FROM r.created_at) * 1000)::bigint,
-                               (EXTRACT(EPOCH FROM r.approved_at) * 1000)::bigint,
-                               (EXTRACT(EPOCH FROM r.decided_at) * 1000)::bigint,
-                               (EXTRACT(EPOCH FROM r.received_at) * 1000)::bigint
-                        FROM expense_requests r
-                        JOIN accounts a ON a.id = r.account_id
-                        JOIN accounts rec ON rec.id = r.receiver_id
-                        LEFT JOIN accounts apr ON apr.id = r.approved_by
-                        LEFT JOIN accounts dec ON dec.id = r.decided_by
-                        WHERE r.id = ?""")
-                .params(id)
-                .query((rs, n) -> new ExpenseService.ExpenseRequest(
-                        rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getString(4),
-                        rs.getString(5), rs.getString(6), rs.getBigDecimal(7), rs.getLong(8), rs.getString(9),
-                        rs.getString(10), rs.getLong(11), rs.getString(12), rs.getString(13),
-                        rs.getLong(14), rs.getString(15), rs.getString(16), rs.getLong(17), rs.getString(18),
-                        rs.getLong(19), rs.getLong(20), rs.getLong(21), rs.getLong(22)))
-                .optional()
-                .orElse(null);
+        return requests("r.id = ?", id).stream().findFirst().orElse(null);
     }
 
     List<ExpenseService.Attachment> getAttachments(long requestId) {
@@ -168,12 +183,13 @@ class ExpenseRepository {
                 .update();
     }
 
-    int markPaid(long id, long decidedBy, String status) {
+    /** paid: on to the receiver to confirm; unpaid: declined by the accountant (ends the claim). */
+    int markPaid(long id, long decidedBy, String paidStatus, String note) {
         return db.sql("""
                 UPDATE expense_requests
-                SET status = 'receiver_pending', decided_by = ?, decided_at = now(), decided_status = ?
+                SET status = ?, decided_by = ?, decided_at = now(), decided_status = ?, accounts_note = ?
                 WHERE id = ? AND status = 'accounts_review'""")
-                .params(decidedBy, status, id)
+                .params(paidStatus.equals("paid") ? "receiver_pending" : "cancelled", decidedBy, paidStatus, note, id)
                 .update();
     }
 

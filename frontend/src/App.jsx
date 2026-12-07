@@ -52,7 +52,7 @@ function Clock() {
 
 
 function RoleSwitch({ roles, role, onSwitch }) {
-  const dashboards = ROLE_ORDER.filter((r) => roles.includes(r)); // 'accounts' has no dashboard of its own
+  const dashboards = ROLE_ORDER.filter((r) => roles.includes(r));
   if (dashboards.length < 2) return null;
   return (
     <div className="role-switch" role="tablist" aria-label="Switch dashboard role">
@@ -458,7 +458,6 @@ function RoleChips({ roles }) {
       {ROLE_ORDER.filter((r) => roles.includes(r)).map((r) => (
         <span key={r} className={`role ${r}`}>{ROLE_META[r].label}</span>
       ))}
-      {roles.includes('accounts') && <span className="role accounts">Accounts</span>}
     </div>
   );
 }
@@ -606,14 +605,9 @@ function PersonForm({ me, isDirector, person, onClose, onSaved }) {
                   <Icon name={ROLE_META[r].icon} size={15} />{ROLE_META[r].label}
                 </label>
               ))}
-              <label className={`role-pick ${roles.includes('accounts') ? 'on' : ''}`}>
-                <input type="checkbox" checked={roles.includes('accounts')} onChange={() => toggleRole('accounts')} />
-                <Icon name="money" size={15} />Accounts
-              </label>
             </div>
             <small className="dim">Everyone is an employee. Add Manager or Director on top; they switch between dashboards.
-              A director who isn't on the staff can untick Employee (no My dashboard, no employee ID on the org chart).
-              Accounts marks approved expense claims paid (no dashboard of its own).</small>
+              A director who isn't on the staff can untick Employee (no My dashboard, no employee ID on the org chart).</small>
           </fieldset>
         )}
 
@@ -839,10 +833,22 @@ function OpsView({ me, ctx, scope }) {
     mbo: ['Objectives', isDirector ? 'Everyone · weekly objectives & conversations' : 'Your team · weekly objectives & conversations'],
     payroll: ['Payroll', isDirector ? 'Salaries, holidays & monthly runs' : 'Your team · finalized months'],
     inventory: ['Inventory', isDirector ? 'Everyone · who asked and received' : 'Your team · who asked and received'],
+    expenses: ['Expenses', isDirector ? 'Everyone · approve, then an accountant pays' : 'Your team · approve, then an accountant pays'],
+    issues: ['Issues', isDirector ? 'Everyone · open and resolved' : 'Your team · open and resolved'],
     org: ['Org chart', 'Who reports to whom'],
   };
   const mboWaiting = mbos.filter((t) => myTurn(t, me)).length;
   const pendingLeave = leaves.filter((r) => r.status === 'pending' && r.accountId !== me.id).length;
+  // badges: claims awaiting this person's decision, open issues in view (refreshed when the tab changes)
+  const [waiting, setWaiting] = useState({ expenses: 0, issues: 0 });
+  useEffect(() => {
+    Promise.all([call('GET', `/api/expenses?as=${scope}`, null, me.token), call('GET', `/api/issues?as=${scope}`, null, me.token)])
+      .then(([e, i]) => setWaiting({
+        expenses: (e.expenses || []).filter((r) => r.status === 'pending' && r.accountId !== me.id).length,
+        issues: (i.issues || []).filter((x) => x.status !== 'resolved').length,
+      }))
+      .catch(() => {});
+  }, [me.token, me.id, scope, tab]);
 
   return (
     <Shell me={me} ctx={ctx} tab={tab} setTab={setTab}
@@ -855,8 +861,8 @@ function OpsView({ me, ctx, scope }) {
              { key: 'mbo', label: 'Objectives', icon: 'chat', count: mboWaiting },
              { key: 'payroll', label: 'Payroll', icon: 'money' },
              { key: 'inventory', label: 'Inventory', icon: 'box' },
-             { key: 'expenses', label: 'Expenses', icon: 'money' },
-             { key: 'issues', label: 'Issues', icon: 'chat' },
+             { key: 'expenses', label: 'Expenses', icon: 'money', count: waiting.expenses },
+             { key: 'issues', label: 'Issues', icon: 'chat', count: waiting.issues },
              { key: 'org', label: 'Org chart', icon: 'org' },
            ]}
            actions={isDirector ? <>
@@ -997,8 +1003,8 @@ function OpsView({ me, ctx, scope }) {
       {tab === 'mbo' && <OpsMbo me={me} isDirector={isDirector} threads={mbos} people={people} reload={loadMbo} />}
       {tab === 'payroll' && <OpsPayroll me={me} isDirector={isDirector} people={people} />}
       {tab === 'inventory' && <OpsInventory me={me} isDirector={isDirector} people={people} />}
-      {tab === 'expenses' && <ExpensesTab me={me} />}
-      {tab === 'issues' && <Issues me={me} />}
+      {tab === 'expenses' && <ExpensesTab me={me} scope={scope} people={people} />}
+      {tab === 'issues' && <Issues me={me} scope={scope} />}
       {tab === 'org' && <OrgChart me={me} isDirector={isDirector} />}
 
       {editing && (

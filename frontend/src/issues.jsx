@@ -1,78 +1,103 @@
-/* Issues/Complaints: register, track status, resolve. */
+/*
+ * Issues / complaints: anyone registers one (against a person or an area) and may assign it.
+ * The issuer, the assignee, the issuer's managers and directors move it on hold -> in progress ->
+ * resolved, each change kept in the history. Each dashboard shows its part: employee = issues they
+ * raised or were assigned; manager = their team's plus the ones assigned to them; director = all.
+ */
 
 import { useCallback, useEffect, useState } from 'react';
-import { Empty, Icon, Modal, Toasts, call, usePeople } from './ui.jsx';
+import { Avatar, Empty, Icon, Modal, Toasts, call, usePeople } from './ui.jsx';
 
 const STATUS_PILL = { hold: 'idle', on: 'warn', resolved: 'live' };
-const STATUS_LABEL = { hold: 'On Hold', on: 'In Progress', resolved: 'Resolved' };
+const STATUS_LABEL = { hold: 'On hold', on: 'In progress', resolved: 'Resolved' };
+const fmtStamp = (ms) => ms ? new Date(ms).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
 
-function IssueRow({ i, me, onSelect }) {
+function IssueTable({ rows, onOpen, empty }) {
+  if (!rows.length) return <Empty title={empty} hint="Issues show up here once they're registered." />;
   return (
-    <div className="list-item" onClick={() => onSelect(i)}>
-      <div className="item-head">
-        <span className="item-title"><b>{i.subject}</b></span>
-        <span className={`pill ${STATUS_PILL[i.status]}`}>{STATUS_LABEL[i.status]}</span>
-      </div>
-      <div className="item-meta">
-        <span>Against: {i.against}</span>
-        <span>Filed by: {i.creatorName}</span>
-        {i.assignedName && <span className="sub">Assigned to: {i.assignedName}</span>}
-      </div>
+    <div className="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Issue</th><th>Raised by</th><th>Assigned to</th><th>Status</th><th>Updated</th><th /></tr>
+        </thead>
+        <tbody>
+          {rows.map((i) => (
+            <tr key={i.id}>
+              <td><b>{i.subject}</b><small className="sub reason" title={i.description || ''}>against {i.against}</small></td>
+              <td><div className="who"><Avatar label={i.creatorName} /><span>{i.creatorName}</span></div></td>
+              <td>{i.assignedName || <span className="dim">unassigned</span>}</td>
+              <td><span className={`pill ${STATUS_PILL[i.status] || 'idle'}`}>{STATUS_LABEL[i.status] || i.status}</span></td>
+              <td className="mono dim">{fmtStamp(i.updatedAt)}</td>
+              <td className="row-act"><button className="btn ghost small" onClick={() => onOpen(i)}>Open</button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
 
-export function Issues({ me }) {
+/** scope: the dashboard being viewed (employee | manager | director). */
+export function Issues({ me, scope = 'employee' }) {
   const people = usePeople(me.token);
   const [list, setList] = useState([]);
   const [selected, setSelected] = useState(null);
   const [openCreate, setOpenCreate] = useState(false);
   const [notice, setNotice] = useState(null);
   const [error, setError] = useState(null);
+  const [q, setQ] = useState('');
+  const [status, setStatus] = useState('');
 
   const load = useCallback(async () => {
-    try {
-      const data = await call('GET', '/api/issues', null, me.token);
-      setList(data.issues || []);
-    } catch (err) {
-      setError(err.message);
-    }
-  }, [me.token]);
-
+    try { setList((await call('GET', `/api/issues?as=${scope}`, null, me.token)).issues || []); }
+    catch (err) { setError(err.message); }
+  }, [me.token, scope]);
   useEffect(() => { load(); }, [load]);
 
-  const canEdit = selected && (
-    selected.createdBy === me.id ||
-    selected.assignedTo === me.id ||
-    me.roles.includes('director')
-  );
+  const ops = scope !== 'employee';
+  const open = list.filter((i) => i.status !== 'resolved');
+  // a manager / director works through every open issue in view; an employee through the ones assigned to them
+  const attention = ops ? open : open.filter((i) => i.assignedTo === me.id);
+  const canRegister = !ops || !me.roles.includes('employee');
+  const shown = list.filter((i) => (!status || i.status === status) &&
+    (!q || `${i.subject} ${i.against} ${i.creatorName} ${i.assignedName || ''}`.toLowerCase().includes(q.toLowerCase())));
 
   return (
     <>
-      {notice && <Toasts items={[{ text: notice }]} />}
-      {error && <Toasts items={[{ text: error, style: 'bad' }]} />}
-
+      <Toasts notice={notice} error={error} onClose={() => setError(null)} />
       {openCreate && (
         <CreateIssueDialog me={me} people={people} onClose={() => setOpenCreate(false)}
-                           onDone={msg => { setNotice(msg); setOpenCreate(false); load(); }} />
+                           onDone={(msg) => { setNotice(msg); setOpenCreate(false); load(); }} />
       )}
-
-      {selected && canEdit && (
+      {selected && (
         <IssueDetailDialog issue={selected} me={me} people={people} onClose={() => setSelected(null)}
-                           onUpdate={() => { load(); setSelected(null); }} />
+                           onUpdate={() => { setNotice('Issue updated'); setSelected(null); load(); }} />
       )}
 
-      <div className="toolbar">
-        <button onClick={() => setOpenCreate(true)} className="btn primary"><Icon name="plus" size={15} /> Register Issue</button>
-      </div>
+      {(ops || attention.length > 0) && (
+        <section className="panel">
+          <div className="panel-head">
+            <h3>{ops ? 'Open issues' : 'Assigned to you'}</h3>
+            <span className="muted">{attention.length} open</span>
+          </div>
+          <IssueTable rows={attention} onOpen={setSelected}
+                      empty={ops ? `No open issues ${scope === 'director' ? 'anywhere' : 'in your team'}` : 'Nothing assigned to you'} />
+        </section>
+      )}
 
-      {!list?.length ? (
-        <section className="panel"><Empty title="No issues registered" hint="Register your first issue above." /></section>
-      ) : (
-        <div className="list">
-          {list.map(i => <IssueRow key={i.id} i={i} me={me} onSelect={setSelected} />)}
+      <section className="panel">
+        <div className="toolbar">
+          <label className="search"><Icon name="search" /><input placeholder="Search subject, person or area…" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+          <select className="date" value={status} onChange={(e) => setStatus(e.target.value)} style={{ width: 'auto' }}>
+            <option value="">All statuses</option>
+            {Object.keys(STATUS_LABEL).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+          </select>
+          <span className="muted push">{shown.length} issue(s)</span>
+          {canRegister && <button className="btn primary" onClick={() => setOpenCreate(true)}><Icon name="plus" size={15} />Register issue</button>}
         </div>
-      )}
+        <IssueTable rows={shown} onOpen={setSelected}
+                    empty={list.length ? 'No matches' : ops ? 'No issues registered yet' : 'You have no issues yet'} />
+      </section>
     </>
   );
 }
@@ -133,7 +158,7 @@ function CreateIssueDialog({ me, people, onClose, onDone }) {
           <label className="field"><span>Select Person</span>
             <select value={againstPerson} onChange={e => setAgainstPerson(e.target.value)} required>
               <option value="">Choose person…</option>
-              {people?.map(p => <option key={p.id} value={p.id}>{p.name} ({p.email})</option>)}
+              {people?.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </label>
         ) : (

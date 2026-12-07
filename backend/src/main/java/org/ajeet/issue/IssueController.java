@@ -22,9 +22,10 @@ class IssueController {
 
     // ----------------------------------------------------------------- reads
 
+    /** ?as=director|manager|employee: the issues for the dashboard being viewed (see IssueService.listVisible). */
     @GetMapping
-    Map<String, Object> list(@CurrentAccount AuthService.Account me) {
-        List<IssueService.Issue> issues = service.listVisible(me);
+    Map<String, Object> list(@CurrentAccount AuthService.Account me, @RequestParam(required = false) String as) {
+        List<IssueService.Issue> issues = service.listVisible(me, as);
         return Map.of("issues", issues);
     }
 

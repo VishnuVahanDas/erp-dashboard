@@ -54,10 +54,14 @@ backend/   Java 25, Spring Boot 4.1 (webmvc, jdbc, actuator), Maven wrapper
                                  list (own tables; in-charge is a list directors keep, not a role); approve
                                  locks the item row (FOR UPDATE) before taking stock; requests carry a priority
     expense/Expense{Controller,Service,Repository}  /expenses/* claims with a receipt upload (multipart, 5 MB):
-                                 pending -> manager/director approves -> accounts marks paid -> receiver confirms;
-                                 "accounts" is a role (AuthService.ACCOUNTS) with no dashboard of its own
+                                 pending -> manager/director approves -> an accountant pays (or declines with a
+                                 reason) -> receiver confirms; accountants are a list directors keep
+                                 (expense_accountants, like the inventory in-charges), not a role, and never pay
+                                 a claim that is theirs or pays them; GET ?as=<role> lists what that dashboard
+                                 shows (like the bell)
     issue/Issue{Controller,Service,Repository}  /issues/* complaints: hold / on / resolved, history in
-                                 issue_comments; seen by director, issuer, assignee, issuer's managers
+                                 issue_comments; seen by director, issuer, assignee, issuer's managers;
+                                 GET ?as=<role> per dashboard
   src/test/java/org/ajeet/       unit tests for the pay, leave and overtime rules
 tools/parity/  API snapshot + diff, to prove a backend refactor changes no response
 frontend/  React 19 + Vite 6, plain JSX, no router or state library
@@ -75,8 +79,10 @@ frontend/  React 19 + Vite 6, plain JSX, no router or state library
                  items & stock), read-only history (director / manager), in-charge list (director)
   src/orgchart.jsx  Org chart tab (all roles): centred on one person (managers above, peers beside, team
                  below), per-card team toggle, levels over 4 people wrap into a box of rows, search; directors also see the "no reporting manager" list
-  src/expenses.jsx  Expenses tab (all roles): own claims + claims to receive, accounts queue for the accounts role
-  src/issues.jsx    Issues tab (all roles): register, status + comment history
+  src/expenses.jsx  Expenses tab, scope = dashboard: own claims + money to confirm (employee), decision queue +
+                 team / all history (manager / director), "to pay" queue for an accountant anywhere,
+                 accountants list (director)
+  src/issues.jsx    Issues tab, scope = dashboard: open issues first, register, status + comment history
   src/notify.jsx   notifications bell (GET /api/notifications)
   src/calendar.jsx  My calendar on the employee's My dashboard: holidays, leave and attendance per day;
                  its day rules copy PayrollRules (SHIFT_MIN, HALF_DAY_REQUIRED_MIN, GRACE_MIN), so change both together
@@ -153,6 +159,12 @@ docker-compose.yml  db (postgres:17) + backend + web (nginx), project name pinne
   fragment, as `leave.jsx` does). `.panel` has `backdrop-filter`, which makes it
   the containing block for `position: fixed`, so a dialog inside it is squeezed
   into the panel instead of covering the screen.
+- **Every tab in OpsView needs a `titles` entry** (`titles[tab][0]` renders the
+  header): a tab without one throws and blanks the whole manager / director
+  dashboard. A new module's tab also gets its waiting count (`count`) and bell
+  items in `NotificationController`, like leave and expenses.
+- **A new role value** must also be added to the `account_roles` CHECK in
+  `AuthRepository` (create + the drop/add migration), or saving it fails.
 - Derived views (like the MBO Performance panel) can be computed in the
   frontend from data already loaded when that's enough. Add an API only when
   the data isn't already available.

@@ -9,12 +9,12 @@ import java.math.BigDecimal;
 import java.util.List;
 
 /**
- * Expense tracking: employee claims, manager/director approval, accounts review,
- * and receiver confirmation.
- *
- * An employee submits an expense claim with type, remark, amount, and receiver.
- * A manager or director approves it. Accounts marks it paid/unpaid. The receiver
- * confirms receipt or not received. The first decision at each stage wins.
+ * Expense claims. Anyone signed in submits a claim (type, remark, amount, who gets the money,
+ * the bill); their reporting manager or a director approves or declines it; an accountant pays
+ * it or declines with a reason; the receiver confirms the money arrived. Accountants are a list
+ * directors keep (like the inventory in-charges), not a role, and never pay a claim that is
+ * theirs or pays them. The first decision at each stage wins.
+ * pending -> accounts_review -> receiver_pending -> completed; pending | accounts_review -> cancelled
  */
 @Service
 public class ExpenseService {
@@ -22,11 +22,13 @@ public class ExpenseService {
     public record ExpenseRequest(long id, long accountId, String name, String email, String type, String remark,
                                  BigDecimal amount, long receiverId, String receiverName, String status,
                                  Long approvedBy, String approverName, String approvalNote,
-                                 Long decidedBy, String accountsName, String paidStatus,
+                                 Long decidedBy, String accountsName, String paidStatus, String accountsNote,
                                  Long receivedBy, String receiptStatus,
                                  long createdAt, Long approvedAt, Long decidedAt, Long receivedAt) {}
 
     public record Attachment(long id, String fileName, long uploadedAt) {}
+
+    public record Accountant(long id, String name, String email, String status, String addedBy, long addedAt) {}
 
     public record ExpenseInput(String type, String remark, BigDecimal amount, Long receiverId, byte[] attachment, String fileName) {}
 
@@ -39,6 +41,22 @@ public class ExpenseService {
     }
 
     // ----------------------------------------------------------------- reads
+
+    /**
+     * The claims for the dashboard being viewed: as employee their own and the ones paid to them,
+     * as manager their reportees', as director everyone's. Without a role: all they may see.
+     */
+    public List<ExpenseRequest> visible(AuthService.Account me, String as) {
+        if (as == null || as.isBlank()) {
+            if (me.has(AuthService.DIRECTOR)) return all();
+            return me.has(AuthService.MANAGER) ? forTeam(me.id()) : forAccount(me.id());
+        }
+        if (!AuthService.ROLES.contains(as) || !me.has(as)) throw new Forbidden("you don't have the " + as + " role");
+        if (as.equals(AuthService.DIRECTOR)) return all();
+        if (as.equals(AuthService.MANAGER))
+            return repo.requests("r.account_id IN (SELECT employee_id FROM reporting_lines WHERE manager_id = ?)", me.id());
+        return repo.requests("r.account_id = ? OR r.receiver_id = ?", me.id(), me.id());
+    }
 
     public List<ExpenseRequest> forAccount(long accountId) {
         return repo.requests("r.account_id = ?", accountId);
@@ -55,8 +73,23 @@ public class ExpenseService {
         return repo.requests("r.receiver_id = ? AND r.status IN ('receiver_pending')", receiverId);
     }
 
-    public List<ExpenseRequest> forAccountsReview() {
-        return repo.requests("r.status IN ('approved', 'accounts_review')");
+    public boolean isAccountant(long accountId) {
+        return repo.isAccountant(accountId);
+    }
+
+    /** Approved claims waiting to be paid (the accountants' queue). */
+    public List<ExpenseRequest> toPay() {
+        return repo.requests("r.status = 'accounts_review'");
+    }
+
+    /** The accountants' queue, for an accountant. */
+    public List<ExpenseRequest> toPay(AuthService.Account who) {
+        requireAccountant(who);
+        return toPay();
+    }
+
+    public List<Accountant> accountants() {
+        return repo.accountants();
     }
 
     public List<ExpenseRequest> all() {
@@ -135,20 +168,21 @@ public class ExpenseService {
             throw new IllegalArgumentException("this claim was already decided");
     }
 
+    /** An accountant pays an approved claim (the receiver confirms next) or declines it with a reason. */
     @Transactional(rollbackFor = Exception.class)
-    public void markPaid(AuthService.Account who, long id, String paidStatus) {
-        if (!who.roles().contains("accounts"))
-            throw new Forbidden("only accounts role can mark expenses as paid/unpaid");
+    public void markPaid(AuthService.Account who, long id, String paidStatus, String note) {
+        requireAccountant(who);
         if (!paidStatus.equals("paid") && !paidStatus.equals("unpaid"))
             throw new IllegalArgumentException("status must be 'paid' or 'unpaid'");
 
         ExpenseRequest r = require(id);
-        if (!r.status().equals("accounts_review") && !r.status().equals("approved"))
-            throw new IllegalArgumentException("only approved claims can be marked as paid");
+        if (r.accountId() == who.id() || r.receiverId() == who.id())
+            throw new Forbidden("another accountant pays a claim that is yours or pays you");
+        if (!r.status().equals("accounts_review"))
+            throw new IllegalArgumentException("only approved claims can be paid or declined");
 
-        int updated = repo.markPaid(id, who.id(), paidStatus);
-        if (updated == 0)
-            throw new IllegalArgumentException("this claim cannot be marked as paid");
+        if (repo.markPaid(id, who.id(), paidStatus, note == null ? "" : note.strip()) == 0)
+            throw new IllegalArgumentException("this claim was already decided");
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -167,7 +201,22 @@ public class ExpenseService {
             throw new IllegalArgumentException("this claim cannot be confirmed");
     }
 
+    // ------------------------------------------------------- the director
+
+    public void addAccountant(AuthService.Account who, long accountId) {
+        if (!repo.activeAccount(accountId)) throw new IllegalArgumentException("pick an active person");
+        repo.addAccountant(accountId, who.id());
+    }
+
+    public void removeAccountant(long accountId) {
+        if (repo.removeAccountant(accountId) == 0) throw new IllegalArgumentException("this person isn't an accountant");
+    }
+
     // ----------------------------------------------------------------- helpers
+
+    private void requireAccountant(AuthService.Account who) {
+        if (!repo.isAccountant(who.id())) throw new Forbidden("accountants only");
+    }
 
     private ExpenseRequest require(long id) {
         ExpenseRequest r = repo.getById(id);
@@ -186,12 +235,12 @@ public class ExpenseService {
     }
 
     /**
-     * A claim (and its receipts) is seen by the claimant, the receiver, a director, the accounts
-     * team and the claimant's reporting managers; nobody else.
+     * A claim (and its receipts) is seen by the claimant, the receiver, a director, the
+     * accountants and the claimant's reporting managers; nobody else.
      */
     private void requireCanSee(AuthService.Account who, ExpenseRequest r) {
         if (r.accountId() == who.id() || r.receiverId() == who.id()
-                || who.has(AuthService.DIRECTOR) || who.has(AuthService.ACCOUNTS)
+                || who.has(AuthService.DIRECTOR) || repo.isAccountant(who.id())
                 || repo.manages(who.id(), r.accountId()))
             return;
         throw new Forbidden("you can't see this expense claim");

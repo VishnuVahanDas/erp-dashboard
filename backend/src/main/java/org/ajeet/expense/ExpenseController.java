@@ -30,24 +30,25 @@ class ExpenseController {
 
     // ----------------------------------------------------------------- reads
 
+    /**
+     * ?as=director|manager|employee: {expenses, accountant}: the claims for the dashboard being
+     * viewed (see ExpenseService.visible) and whether you are one of the accountants.
+     */
     @GetMapping
-    Map<String, Object> list(@CurrentAccount AuthService.Account me) {
-        List<ExpenseService.ExpenseRequest> expenses;
-        if (me.roles().contains("director")) {
-            expenses = service.all();
-        } else if (me.roles().contains("manager")) {
-            expenses = service.forTeam(me.id());
-        } else {
-            expenses = service.forAccount(me.id());
-        }
-        return Map.of("expenses", expenses);
+    Map<String, Object> list(@CurrentAccount AuthService.Account me, @RequestParam(required = false) String as) {
+        return Map.of("expenses", service.visible(me, as), "accountant", service.isAccountant(me.id()));
     }
 
+    /** Accountants: approved claims waiting to be paid. */
     @GetMapping("/accounts")
-    Map<String, Object> forAccountsReview(@CurrentAccount AuthService.Account me) {
-        Guard.requireRole(me, "accounts");
-        List<ExpenseService.ExpenseRequest> expenses = service.forAccountsReview();
-        return Map.of("expenses", expenses);
+    Map<String, Object> toPay(@CurrentAccount AuthService.Account me) {
+        return Map.of("expenses", service.toPay(me));
+    }
+
+    @GetMapping("/accountants")
+    Map<String, List<ExpenseService.Accountant>> accountants(@CurrentAccount AuthService.Account me) {
+        Guard.requireRole(me, AuthService.DIRECTOR);
+        return Map.of("accountants", service.accountants());
     }
 
     @GetMapping("/receive-queue")
@@ -118,13 +119,14 @@ class ExpenseController {
         return Map.of("status", "rejected");
     }
 
+    /** Accountants: {status: paid | unpaid, note}; unpaid declines the claim and the note says why. */
     @PostMapping("/{id:\\d+}/mark-paid")
     Map<String, String> markPaid(@PathVariable long id,
                                  @RequestBody(required = false) byte[] body,
                                  @CurrentAccount AuthService.Account me) {
-        Guard.requireRole(me, "accounts");
-        String status = json.read(body).path("status").asString("paid");
-        service.markPaid(me, id, status);
+        var b = json.read(body);
+        String status = b.path("status").asString("paid");
+        service.markPaid(me, id, status, b.path("note").asString(""));
         return Map.of("status", status);
     }
 
@@ -135,5 +137,23 @@ class ExpenseController {
         String status = json.read(body).path("status").asString("received");
         service.confirmReceipt(me, id, status);
         return Map.of("status", status);
+    }
+
+    // ------------------------------------------------------- the director
+
+    /** Director: {accountId}. */
+    @PostMapping("/accountants")
+    ResponseEntity<Map<String, Boolean>> addAccountant(@CurrentAccount AuthService.Account me,
+                                                       @RequestBody(required = false) byte[] body) {
+        Guard.requireRole(me, AuthService.DIRECTOR);
+        service.addAccountant(me, json.read(body).path("accountId").asLong(0));
+        return ResponseEntity.status(201).body(Map.of("ok", true));
+    }
+
+    @DeleteMapping("/accountants/{id:\\d+}")
+    Map<String, Boolean> removeAccountant(@CurrentAccount AuthService.Account me, @PathVariable String id) {
+        Guard.requireRole(me, AuthService.DIRECTOR);
+        service.removeAccountant(Long.parseLong(id));
+        return Map.of("ok", true);
     }
 }

@@ -3,7 +3,9 @@ package org.ajeet.notify;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import org.ajeet.attendance.PunchFixService;
 import org.ajeet.auth.AuthService;
+import org.ajeet.expense.ExpenseService;
 import org.ajeet.inventory.InventoryService;
+import org.ajeet.issue.IssueService;
 import org.ajeet.leave.LeaveService;
 import org.ajeet.mbo.MboService;
 import org.ajeet.overtime.OvertimeService;
@@ -15,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -37,9 +40,12 @@ class NotificationController {
     private final PunchFixService punchFixes;
     private final OvertimeService overtime;
     private final InventoryService inventory;
+    private final ExpenseService expenses;
+    private final IssueService issues;
 
     NotificationController(AuthService auth, LeaveService leave, MboService mbo, PayrollService payroll,
-                           PunchFixService punchFixes, OvertimeService overtime, InventoryService inventory) {
+                           PunchFixService punchFixes, OvertimeService overtime, InventoryService inventory,
+                           ExpenseService expenses, IssueService issues) {
         this.auth = auth;
         this.leave = leave;
         this.mbo = mbo;
@@ -47,6 +53,8 @@ class NotificationController {
         this.punchFixes = punchFixes;
         this.overtime = overtime;
         this.inventory = inventory;
+        this.expenses = expenses;
+        this.issues = issues;
     }
 
     /** One bell item. {@code as} is set only when the item belongs to another role than the one asked. */
@@ -68,7 +76,9 @@ class NotificationController {
      * Items waiting on this account, newest first. As a director: everything
      * they can decide; as a manager: their reportees'; as an employee: MBOs on
      * their turn plus their own requests decided in the last 7 days and items
-     * approved for them to confirm. An inventory in-charge also gets pending
+     * approved for them to confirm, expenses paid to them and their decided
+     * claims. In every role an accountant gets claims to pay, anyone gets
+     * unresolved issues assigned to them, and an inventory in-charge gets pending
      * item requests in every role. Each item
      * names the tab the dashboard should open.
      */
@@ -108,6 +118,22 @@ class NotificationController {
                                     + (r.decisionNote().isBlank() ? "" : " - \"" + r.decisionNote() + "\""),
                             "inventory", r.decidedAt()));
             }
+            for (ExpenseService.ExpenseRequest r : expenses.forReceiver(me))
+                out.add(item("expense-receive", r.id(), "Expense paid - confirm you received it",
+                        rupees(r.amount()) + " · " + r.type() + " · claimed by " + r.name(), "expenses", r.decidedAt()));
+            for (ExpenseService.ExpenseRequest r : expenses.forAccount(me)) {
+                if ("unpaid".equals(r.paidStatus())) {
+                    if (r.decidedAt() > weekAgo)
+                        out.add(item("expense-decided", r.id(), "Expense declined by accounts",
+                                rupees(r.amount()) + " · " + r.type() + " · by " + r.accountsName()
+                                        + (r.accountsNote().isBlank() ? "" : " - \"" + r.accountsNote() + "\""),
+                                "expenses", r.decidedAt()));
+                } else if (r.approvedAt() > weekAgo && !r.status().equals("pending"))
+                    out.add(item("expense-decided", r.id(), r.status().equals("cancelled") ? "Expense declined" : "Expense approved",
+                            rupees(r.amount()) + " · " + r.type() + " · by " + r.approverName()
+                                    + (r.approvalNote() == null || r.approvalNote().isBlank() ? "" : " - \"" + r.approvalNote() + "\""),
+                            "expenses", r.approvedAt()));
+            }
         } else {
             boolean director = as.equals(AuthService.DIRECTOR);
             // a manager-view only covers their reportees, even for someone who is also a director
@@ -136,7 +162,19 @@ class NotificationController {
                 if (t.status().equals("open") && "manager".equals(t.waitingOn())
                         && (t.managerId() == null || t.managerId() == me))
                     out.add(item("mbo", t.id(), "Objective waiting on you · " + t.employeeName(), t.title(), "mbo", t.updatedAt()));
+            for (ExpenseService.ExpenseRequest r : director ? expenses.all() : expenses.forTeam(me))
+                if (r.status().equals("pending") && inScope.test(r.accountId()))
+                    out.add(item("expense", r.id(), "Expense claim · " + r.name(),
+                            rupees(r.amount()) + " · " + r.type(), "expenses", r.createdAt()));
         }
+        // accountants pay approved claims (never their own), and issues reach whoever they're assigned to, in every role
+        if (expenses.isAccountant(me))
+            for (ExpenseService.ExpenseRequest r : expenses.toPay())
+                if (r.accountId() != me && r.receiverId() != me)
+                    out.add(item("expense-pay", r.id(), "Expense to pay · " + r.name(),
+                            rupees(r.amount()) + " · " + r.type() + " · approved by " + r.approverName(), "expenses", r.approvedAt()));
+        for (IssueService.Issue i : issues.assignedOpen(me))
+            out.add(item("issue", i.id(), "Issue assigned to you", i.subject() + " · raised by " + i.creatorName(), "issues", i.updatedAt()));
         // an inventory in-charge decides requests from the Inventory tab of every dashboard
         if (inventory.isIncharge(me))
             for (InventoryService.Request r : inventory.all())
@@ -163,6 +201,10 @@ class NotificationController {
 
     private static String days(double d) {
         return (d == Math.floor(d) ? String.valueOf((long) d) : String.valueOf(d)) + " day overtime";
+    }
+
+    private static String rupees(BigDecimal amount) {
+        return "Rs " + amount.stripTrailingZeros().toPlainString();
     }
 
     private static Item item(String kind, long id, String title, String detail, String tab, long at) {
