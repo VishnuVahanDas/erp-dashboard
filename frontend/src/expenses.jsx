@@ -1,104 +1,212 @@
 /* Expense claims: employee submit, manager approve, accounts mark paid, receiver confirm. */
 
 import { useCallback, useEffect, useState } from 'react';
-import { Empty, Modal, Toasts, call, usePeople } from './ui.jsx';
+import { Empty, Icon, Modal, Toasts, call, usePeople } from './ui.jsx';
+
+const EXPENSE_TYPES = [
+  'Travel',
+  'Food',
+  'Bike Petrol',
+  'Inventory Transportation (Park to CP Colony)',
+  'Inventory Transportation (CP Colony to Park)',
+  'Travel to Goshala',
+];
 
 const STATUS_PILL = { pending: 'warn', approved: 'live', accounts_review: 'warn', receiver_pending: 'warn', completed: 'live', cancelled: 'bad' };
 const STATUS_LABEL = { pending: 'Pending', approved: 'Approved', accounts_review: 'Awaiting Accounts', receiver_pending: 'Awaiting Receiver', completed: 'Completed', cancelled: 'Cancelled' };
 const PAID_LABEL = { paid: 'Paid', unpaid: 'Unpaid' };
+const fmtStamp = (ms) => ms ? new Date(ms).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
 
-function ExpenseList({ expenses, me, onApprove, onReject, onMarkPaid, onConfirmReceipt, onRefresh }) {
+function ActionDialog({ selected, me, action, busy, error, onConfirm, onCancel }) {
+  if (!selected) return null;
+
+  const isApprove = action === 'approve';
+  const isReject = action === 'reject';
+  const isMark = action?.includes('mark');
+  const isReceipt = action?.includes('received');
+
+  return (
+    <Modal title={isApprove ? 'Approve expense' : isReject ? 'Reject expense' : isMark ? 'Mark expense' : 'Confirm receipt'}
+           eyebrow={selected.name} onClose={onCancel}>
+      <form className="person-form" onSubmit={onConfirm}>
+        <div className="leave-sum"><Icon name="money" /><span>
+          <b>Rs {selected.amount}</b> · {selected.type}
+        </span></div>
+        {selected.remark && <p className="muted">"{selected.remark}"</p>}
+
+        {(isReject || (isApprove && selected.status === 'pending')) && (
+          <label className="field"><span>Note (optional)</span>
+            <textarea rows={2} maxLength={500} placeholder="e.g. Please attach receipt" defaultValue="" />
+          </label>
+        )}
+
+        {error && <div className="inline err">{error}</div>}
+        <div className="modal-actions">
+          <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>
+          <button className="btn primary" disabled={busy}>{busy ? 'Processing…' : 'Confirm'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function ExpenseRow({ e, me, onSelect }) {
+  return (
+    <div className="list-item" onClick={() => onSelect(e)}>
+      <div className="item-head">
+        <span className="item-title"><b>{e.type}</b></span>
+        <span className={`pill ${STATUS_PILL[e.status] || 'idle'}`}>{STATUS_LABEL[e.status]}</span>
+      </div>
+      <div className="item-meta">
+        <span>Rs {e.amount}{e.paidStatus ? ` (${PAID_LABEL[e.paidStatus]})` : ''}</span>
+        <span>{e.name}</span>
+        {e.remark && <span className="sub">"{e.remark}"</span>}
+      </div>
+    </div>
+  );
+}
+
+export function MyExpenses({ me }) {
+  const people = usePeople(me.token);
+  const [list, setList] = useState([]);
+  const [openForm, setOpenForm] = useState(false);
   const [selected, setSelected] = useState(null);
   const [action, setAction] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState(null);
   const [error, setError] = useState(null);
+
+  const load = useCallback(async () => {
+    try {
+      const e = await call('GET', '/api/expenses', null, me.token);
+      setList(e.expenses || []);
+    } catch (err) {
+      setError(err.message);
+    }
+  }, [me.token]);
+
+  useEffect(() => { load(); }, [load]);
 
   const submit = async (e) => {
     e?.preventDefault?.();
     setBusy(true);
     setError(null);
     try {
-      if (action === 'approve') await onApprove(selected.id, '');
-      else if (action === 'reject') await onReject(selected.id, '');
-      else if (action === 'mark-paid') await onMarkPaid(selected.id, 'paid');
-      else if (action === 'mark-unpaid') await onMarkPaid(selected.id, 'unpaid');
-      else if (action === 'received') await onConfirmReceipt(selected.id, 'received');
-      else if (action === 'not-received') await onConfirmReceipt(selected.id, 'not_received');
+      if (action === 'approve') await call('POST', `/api/expenses/${selected.id}/approve`, {}, me.token);
+      else if (action === 'reject') await call('POST', `/api/expenses/${selected.id}/reject`, {}, me.token);
+      else if (action === 'mark-paid') await call('POST', `/api/expenses/${selected.id}/mark-paid`, { status: 'paid' }, me.token);
+      else if (action === 'mark-unpaid') await call('POST', `/api/expenses/${selected.id}/mark-paid`, { status: 'unpaid' }, me.token);
+      else if (action === 'received') await call('POST', `/api/expenses/${selected.id}/confirm-receipt`, { status: 'received' }, me.token);
+      else if (action === 'not-received') await call('POST', `/api/expenses/${selected.id}/confirm-receipt`, { status: 'not_received' }, me.token);
 
+      setNotice('Updated successfully');
       setSelected(null);
       setAction(null);
-      onRefresh();
+      load();
     } catch (err) {
       setError(err.message);
-    } finally {
       setBusy(false);
     }
   };
 
-  if (!expenses?.length) return <Empty title="No expense claims" />;
+  const canApprove = selected?.status === 'pending' && selected?.accountId !== me.id
+    && (me.roles.includes('director') || me.roles.includes('manager'));
+  const canMarkPaid = selected?.status === 'accounts_review' && me.roles.includes('accounts');
+  const canConfirmReceipt = selected?.status === 'receiver_pending' && selected?.receiverId === me.id;
 
   return (
-    <div className="list">
-      {selected && (
-        <Modal title="Expense claim" onClose={() => { setSelected(null); setAction(null); setError(null); }}>
-          <h3>{STATUS_LABEL[selected.status]}</h3>
-          <p>{selected.type} · {selected.remark} · Rs {selected.amount}</p>
-          <p>{selected.name} → {selected.receiverName}</p>
-          {error && <p className="error">{error}</p>}
-          <div className="actions">
-            {selected.status === 'pending' && selected.accountId !== me.id
-              && (me.roles.includes('director') || me.roles.includes('manager')) && (
-              <>
-                <button onClick={() => setAction('approve')} disabled={busy}>Approve</button>
-                <button onClick={() => setAction('reject')} disabled={busy} className="alt">Reject</button>
-              </>
-            )}
-            {selected.status === 'accounts_review' && me.roles.includes('accounts') && (
-              <>
-                <button onClick={() => setAction('mark-paid')} disabled={busy}>Mark Paid</button>
-                <button onClick={() => setAction('mark-unpaid')} disabled={busy} className="alt">Mark Unpaid</button>
-              </>
-            )}
-            {selected.status === 'receiver_pending' && selected.receiverId === me.id && (
-              <>
-                <button onClick={() => setAction('received')} disabled={busy}>Received</button>
-                <button onClick={() => setAction('not-received')} disabled={busy} className="alt">Not Received</button>
-              </>
-            )}
-            {action && <button onClick={submit} disabled={busy}>{busy ? 'Loading...' : 'Confirm'}</button>}
-          </div>
+    <>
+      {notice && <Toasts items={[{ text: notice }]} />}
+      {error && <Toasts items={[{ text: error, style: 'bad' }]} />}
+
+      {openForm && (
+        <ExpenseSubmitDialog me={me} people={people} onClose={() => setOpenForm(false)}
+                             onDone={msg => { setNotice(msg); setOpenForm(false); load(); }} />
+      )}
+
+      {selected && (canApprove || canMarkPaid || canConfirmReceipt) && (
+        <Modal onClose={() => { setSelected(null); setAction(null); }}>
+          <form className="person-form" onSubmit={submit}>
+            <div className="item-detail">
+              <div className="detail-head">
+                <span>{selected.type}</span>
+                <span className={`pill ${STATUS_PILL[selected.status]}`}>{STATUS_LABEL[selected.status]}</span>
+              </div>
+              <div className="detail-meta">
+                <p><b>Amount:</b> Rs {selected.amount}</p>
+                <p><b>Claimant:</b> {selected.name}</p>
+                <p><b>Receiver:</b> {selected.receiverName}</p>
+                {selected.remark && <p><b>Remark:</b> {selected.remark}</p>}
+              </div>
+            </div>
+
+            {error && <div className="inline err">{error}</div>}
+
+            <div className="modal-actions">
+              {canApprove && (
+                <>
+                  <button type="button" className="btn ghost" onClick={() => setAction('reject')}>Reject</button>
+                  <button className="btn primary" onClick={() => { setAction('approve'); submit(); }} disabled={busy}>
+                    {busy ? 'Approving…' : 'Approve'}
+                  </button>
+                </>
+              )}
+              {canMarkPaid && (
+                <>
+                  <button type="button" className="btn ghost" onClick={() => { setAction('mark-unpaid'); submit(); }} disabled={busy}>
+                    {busy ? 'Updating…' : 'Mark Unpaid'}
+                  </button>
+                  <button className="btn primary" onClick={() => { setAction('mark-paid'); submit(); }} disabled={busy}>
+                    {busy ? 'Updating…' : 'Mark Paid'}
+                  </button>
+                </>
+              )}
+              {canConfirmReceipt && (
+                <>
+                  <button type="button" className="btn ghost" onClick={() => { setAction('not-received'); submit(); }} disabled={busy}>
+                    {busy ? 'Updating…' : 'Not Received'}
+                  </button>
+                  <button className="btn primary" onClick={() => { setAction('received'); submit(); }} disabled={busy}>
+                    {busy ? 'Updating…' : 'Received'}
+                  </button>
+                </>
+              )}
+              <button type="button" className="btn ghost" onClick={() => setSelected(null)}>Close</button>
+            </div>
+          </form>
         </Modal>
       )}
 
-      {expenses.map(e => (
-        <div key={e.id} className="item" onClick={() => setSelected(e)}>
-          <div className="header">
-            <div className="title">{e.type} • {e.remark}</div>
-            <div className={`pill ${STATUS_PILL[e.status] || 'idle'}`}>{STATUS_LABEL[e.status]}</div>
-          </div>
-          <div className="meta">
-            <span>Rs {e.amount}</span>
-            <span>{e.name}</span>
-            {e.paidStatus && <span>({PAID_LABEL[e.paidStatus]})</span>}
-          </div>
+      <div className="toolbar">
+        <button onClick={() => setOpenForm(true)} className="btn primary"><Icon name="plus" size={15} /> New Expense</button>
+      </div>
+
+      {!list?.length ? (
+        <section className="panel"><Empty title="No expense claims" hint="Submit your first expense claim above." /></section>
+      ) : (
+        <div className="list">
+          {list.map(e => <ExpenseRow key={e.id} e={e} me={me} onSelect={setSelected} />)}
         </div>
-      ))}
-    </div>
+      )}
+    </>
   );
 }
 
-function ExpenseForm({ me, onDone, onCancel, receiverList = [] }) {
+function ExpenseSubmitDialog({ me, people, onClose, onDone }) {
   const [type, setType] = useState('');
+  const [customType, setCustomType] = useState('');
   const [remark, setRemark] = useState('');
   const [amount, setAmount] = useState('');
-  const [receiverId, setReceiverId] = useState(String(me.id)); // usually the claimant is paid back
+  const [receiverId, setReceiverId] = useState(String(me.id));
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
+  const finalType = type === 'other' ? customType : type;
+
   const submit = async (e) => {
     e.preventDefault();
-    if (!type || !amount || !receiverId) {
+    if (!finalType || !amount || !receiverId) {
       setError('Type, amount, and receiver are required');
       return;
     }
@@ -107,7 +215,7 @@ function ExpenseForm({ me, onDone, onCancel, receiverList = [] }) {
     setError(null);
     try {
       const form = new FormData();
-      form.append('type', type);
+      form.append('type', finalType);
       form.append('remark', remark);
       form.append('amount', amount);
       form.append('receiverId', receiverId);
@@ -122,7 +230,6 @@ function ExpenseForm({ me, onDone, onCancel, receiverList = [] }) {
         const data = await response.json().catch(() => ({}));
         throw new Error(data.error || `submit failed (${response.status})`);
       }
-
       onDone('Expense claim submitted');
     } catch (err) {
       setError(err.message);
@@ -131,126 +238,49 @@ function ExpenseForm({ me, onDone, onCancel, receiverList = [] }) {
   };
 
   return (
-    <form onSubmit={submit} className="form">
-      <h2>Submit Expense Claim</h2>
-      {error && <p className="error">{error}</p>}
+    <Modal title="Submit Expense Claim" eyebrow="Expenses" onClose={onClose}>
+      <form className="person-form" onSubmit={submit}>
+        <label className="field"><span>Expense Type</span>
+          <select value={type} onChange={e => setType(e.target.value)} required>
+            <option value="">Choose type…</option>
+            {EXPENSE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+            <option value="other">Other (write your own)</option>
+          </select>
+        </label>
 
-      <input type="text" placeholder="Type (e.g., Money from pocket)" value={type} onChange={e => setType(e.target.value)} required />
-      <input type="text" placeholder="Remark (project/tag)" value={remark} onChange={e => setRemark(e.target.value)} />
-      <input type="number" placeholder="Amount (Rs)" value={amount} onChange={e => setAmount(e.target.value)} required />
+        {type === 'other' && (
+          <label className="field"><span>Custom Type</span>
+            <input type="text" placeholder="Enter expense type" value={customType} onChange={e => setCustomType(e.target.value)} required />
+          </label>
+        )}
 
-      <select value={receiverId} onChange={e => setReceiverId(e.target.value)} required>
-        <option value="">Select receiver</option>
-        {receiverList.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-      </select>
+        <label className="field"><span>Amount (Rs)</span>
+          <input type="number" placeholder="0.00" step="0.01" min="0" value={amount} onChange={e => setAmount(e.target.value)} required />
+        </label>
 
-      <input type="file" onChange={e => setFile(e.target.files?.[0])} />
+        <label className="field"><span>Remark / Project</span>
+          <input type="text" placeholder="e.g., Site visit" value={remark} onChange={e => setRemark(e.target.value)} />
+        </label>
 
-      <button type="submit" disabled={busy}>{busy ? 'Submitting...' : 'Submit'}</button>
-      <button type="button" className="alt" onClick={onCancel} disabled={busy}>Cancel</button>
-    </form>
-  );
-}
+        <label className="field"><span>Receiver (who gets reimbursed)</span>
+          <select value={receiverId} onChange={e => setReceiverId(e.target.value)} required>
+            <option value="">Select receiver…</option>
+            {people?.map(p => <option key={p.id} value={p.id}>{p.name} ({p.email})</option>)}
+          </select>
+        </label>
 
-/**
- * Own claims (managers: plus their reportees'; directors: everyone's), plus the claims waiting on
- * me as the receiver, so whoever was named receiver can confirm from here.
- */
-export function MyExpenses({ me, onLoaded }) {
-  const [list, setList] = useState([]);
-  const [openForm, setOpenForm] = useState(false);
-  const receivers = usePeople(me.token);
-  const [notice, setNotice] = useState(null);
-  const [error, setError] = useState(null);
+        <label className="field"><span>Receipt / Bill (optional)</span>
+          <input type="file" onChange={e => setFile(e.target.files?.[0])} accept="image/*,.pdf" />
+          {file && <small className="dim">Selected: {file.name}</small>}
+        </label>
 
-  const load = useCallback(async () => {
-    try {
-      const [mine, toReceive] = await Promise.all([
-        call('GET', '/api/expenses', null, me.token),
-        call('GET', '/api/expenses/receive-queue', null, me.token),
-      ]);
-      const seen = new Set((mine.expenses || []).map((e) => e.id));
-      const all = [...(toReceive.expenses || []).filter((e) => !seen.has(e.id)), ...(mine.expenses || [])];
-      setList(all);
-      onLoaded?.(all);
-    } catch (err) {
-      setError(err.message);
-    }
-  }, [me.token, onLoaded]);
+        {error && <div className="inline err">{error}</div>}
 
-  useEffect(() => { load(); }, [load]);
-
-  const approve = useCallback(async (id, note) => {
-    await call('POST', `/api/expenses/${id}/approve`, { note }, me.token);
-    load();
-  }, [me.token, load]);
-
-  const reject = useCallback(async (id, note) => {
-    await call('POST', `/api/expenses/${id}/reject`, { note }, me.token);
-    load();
-  }, [me.token, load]);
-
-  const markPaid = useCallback(async (id, status) => {
-    await call('POST', `/api/expenses/${id}/mark-paid`, { status }, me.token);
-    load();
-  }, [me.token, load]);
-
-  const confirmReceipt = useCallback(async (id, status) => {
-    await call('POST', `/api/expenses/${id}/confirm-receipt`, { status }, me.token);
-    load();
-  }, [me.token, load]);
-
-  return (
-    <>
-      <Toasts notice={notice} error={error} onClose={() => setError(null)} />
-
-      {openForm ? (
-        <ExpenseForm me={me} onDone={notice => { setNotice(notice); setOpenForm(false); load(); }}
-                     onCancel={() => setOpenForm(false)} receiverList={receivers} />
-      ) : (
-        <>
-          <div className="toolbar">
-            <button onClick={() => setOpenForm(true)} className="primary">+ New Expense</button>
-          </div>
-          <ExpenseList expenses={list} me={me} onApprove={approve} onReject={reject} onMarkPaid={markPaid} onConfirmReceipt={confirmReceipt} onRefresh={load} />
-        </>
-      )}
-    </>
-  );
-}
-
-/** The accounts team's queue: approved claims to mark paid / unpaid. */
-export function AccountsExpenses({ me }) {
-  const [list, setList] = useState([]);
-  const [error, setError] = useState(null);
-
-  const load = useCallback(() => {
-    call('GET', '/api/expenses/accounts', null, me.token)
-      .then(e => setList(e.expenses || []))
-      .catch(err => setError(err.message));
-  }, [me.token]);
-
-  useEffect(() => { load(); }, [load]);
-
-  const markPaid = useCallback(async (id, status) => {
-    await call('POST', `/api/expenses/${id}/mark-paid`, { status }, me.token);
-  }, [me.token]);
-
-  return (
-    <>
-      <Toasts error={error} onClose={() => setError(null)} />
-      <h3>Awaiting accounts</h3>
-      <ExpenseList expenses={list} me={me} onMarkPaid={markPaid} onRefresh={load} />
-    </>
-  );
-}
-
-/** The Expenses tab: the accounts queue for the accounts team, then one's own claims. */
-export function ExpensesTab({ me }) {
-  return (
-    <>
-      {me.roles.includes('accounts') && <AccountsExpenses me={me} />}
-      <MyExpenses me={me} />
-    </>
+        <div className="modal-actions">
+          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+          <button className="btn primary" disabled={busy || !finalType}>{busy ? 'Submitting…' : 'Submit'}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
