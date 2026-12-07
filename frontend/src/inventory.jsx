@@ -82,18 +82,18 @@ function ReturnDialog({ me, request: r, onClose, onDone }) {
   };
 
   return (
-    <Modal title=”Return item” eyebrow={r.name} onClose={onClose}>
-      <form className=”person-form” onSubmit={submit}>
-        <div className=”leave-sum”><Icon name=”box” /><span><b>{what(r)}</b></span></div>
-        <label className=”field”><span>Why are you returning it?</span>
+    <Modal title="Return item" eyebrow={r.name} onClose={onClose}>
+      <form className="person-form" onSubmit={submit}>
+        <div className="leave-sum"><Icon name="box" /><span><b>{what(r)}</b></span></div>
+        <label className="field"><span>Why are you returning it?</span>
           <textarea rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus
-                    placeholder=”e.g. Not needed for the project, damaged, or other reason.” />
+                    placeholder="e.g. Not needed for the project, damaged, or other reason." />
         </label>
-        <small className=”dim”>The in-charge will inspect the item and decide if it should be returned to stock or discarded.</small>
-        {error && <div className=”inline err”>{error}</div>}
-        <div className=”modal-actions”>
-          <button type=”button” className=”btn ghost” onClick={onClose}>Cancel</button>
-          <button className=”btn primary” disabled={busy}>{busy ? 'Submitting…' : 'Request return'}</button>
+        <small className="dim">The in-charge will inspect the item and decide if it should be returned to stock or discarded.</small>
+        {error && <div className="inline err">{error}</div>}
+        <div className="modal-actions">
+          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+          <button className="btn primary" disabled={busy}>{busy ? 'Submitting…' : 'Request return'}</button>
         </div>
       </form>
     </Modal>
@@ -117,24 +117,24 @@ function ReturnInspectionDialog({ me, ret, onClose, onDone }) {
   };
 
   return (
-    <Modal title=”Inspect return” eyebrow={ret.name} onClose={onClose}>
-      <form className=”person-form” onSubmit={submit}>
-        <div className=”leave-sum”><Icon name=”box” /><span><b>{ret.quantity} × {ret.item}</b></span></div>
-        <small className=”dim”>Returned by {ret.name}. Reason: “{ret.reason}”</small>
-        <label className=”field”><span>Condition</span>
+    <Modal title="Inspect return" eyebrow={ret.name} onClose={onClose}>
+      <form className="person-form" onSubmit={submit}>
+        <div className="leave-sum"><Icon name="box" /><span><b>{ret.quantity} × {ret.item}</b></span></div>
+        <small className="dim">Returned by {ret.name}. Reason: “{ret.reason}”</small>
+        <label className="field"><span>Condition</span>
           <select value={condition} onChange={(e) => setCondition(e.target.value)}>
-            <option value=”good”>Good — restore to stock</option>
-            <option value=”damaged”>Damaged — discard</option>
+            <option value="good">Good — restore to stock</option>
+            <option value="damaged">Damaged — discard</option>
           </select>
         </label>
-        <label className=”field”><span>Inspection note (optional)</span>
+        <label className="field"><span>Inspection note (optional)</span>
           <textarea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} autoFocus
-                    placeholder=”e.g. Item is damaged on the left side.” />
+                    placeholder="e.g. Item is damaged on the left side." />
         </label>
-        {error && <div className=”inline err”>{error}</div>}
-        <div className=”modal-actions”>
-          <button type=”button” className=”btn ghost” onClick={onClose}>Cancel</button>
-          <button className=”btn primary” disabled={busy}>{busy ? 'Inspecting…' : 'Mark & complete'}</button>
+        {error && <div className="inline err">{error}</div>}
+        <div className="modal-actions">
+          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+          <button className="btn primary" disabled={busy}>{busy ? 'Inspecting…' : 'Mark & complete'}</button>
         </div>
       </form>
     </Modal>
@@ -160,19 +160,19 @@ function DecideDialog({ me, mode, request: r, stock, onClose, onDone }) {
 
   return (
     <Modal title={reject ? 'Decline request' : 'Approve request'} eyebrow={r.name} onClose={onClose}>
-      <form className=”person-form” onSubmit={submit}>
-        <div className=”leave-sum”><Icon name=”box” /><span>
+      <form className="person-form" onSubmit={submit}>
+        <div className="leave-sum"><Icon name="box" /><span>
           <b>{what(r)}</b>{stock != null && <> · {stock} in stock{!reject && ` → ${stock - r.quantity} after`}</>}
         </span></div>
-        {r.reason && <p className=”muted”>”{r.reason}”</p>}
-        <label className=”field”><span>{reject ? `Reason (shown to ${first})` : `Note for ${first} (optional)`}</span>
+        {r.reason && <p className="muted">“{r.reason}”</p>}
+        <label className="field"><span>{reject ? `Reason (shown to ${first})` : `Note for ${first} (optional)`}</span>
           <textarea rows={2} maxLength={500} required={reject} value={note} autoFocus onChange={(e) => setNote(e.target.value)}
                     placeholder={reject ? 'e.g. Out of stock until next month.' : 'e.g. Collect it from the store room.'} />
         </label>
-        {!reject && <small className=”dim”>The stock is taken now; {first} confirms when they receive it.</small>}
-        {error && <div className=”inline err”>{error}</div>}
-        <div className=”modal-actions”>
-          <button type=”button” className=”btn ghost” onClick={onClose}>Cancel</button>
+        {!reject && <small className="dim">The stock is taken now; {first} confirms when they receive it.</small>}
+        {error && <div className="inline err">{error}</div>}
+        <div className="modal-actions">
+          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
           <button className={`btn ${reject ? 'danger' : 'primary'}`} disabled={busy || (reject && !note.trim())}>
             {!reject && <Icon name="approve" size={15} />}{busy ? 'Saving…' : reject ? 'Decline' : 'Approve'}
           </button>
@@ -402,34 +402,34 @@ export function EmployeeInventory({ me }) {
       </div>
       {!data ? <p className="muted">Loading…</p> : (<>
         {toReceive.length > 0 && (
-          <div className=”missing-box ot-box”>
-            <b><Icon name=”box” size={15} />{toReceive.length} approved item{toReceive.length === 1 ? ‘’ : ‘s’} to collect</b>
-            <small className=”dim”>Confirm once you have it in hand.</small>
-            <ul className=”perf-list”>
+          <div className="missing-box ot-box">
+            <b><Icon name="box" size={15} />{toReceive.length} approved item{toReceive.length === 1 ? '' : 's'} to collect</b>
+            <small className="dim">Confirm once you have it in hand.</small>
+            <ul className="perf-list">
               {toReceive.map((r) => (
                 <li key={r.id}>
-                  <span><b>{what(r)}</b><small>approved by {r.decidedBy || ‘—‘} {fmtStamp(r.decidedAt)}{r.decisionNote ? ` — “${r.decisionNote}”` : ‘’}</small></span>
-                  <button className=”btn primary small” onClick={() => act(r, ‘received’, `Confirm you have received ${what(r)}?`, ‘Marked as received’)}>
-                    <Icon name=”approve” size={14} />I’ve received it</button>
+                  <span><b>{what(r)}</b><small>approved by {r.decidedBy || '—'} {fmtStamp(r.decidedAt)}{r.decisionNote ? ` — “${r.decisionNote}”` : ''}</small></span>
+                  <button className="btn primary small" onClick={() => act(r, 'received', `Confirm you have received ${what(r)}?`, 'Marked as received')}>
+                    <Icon name="approve" size={14} />I’ve received it</button>
                 </li>
               ))}
             </ul>
           </div>
         )}
         {delivered.length > 0 && (
-          <details className=”pay-history” style={{ marginTop: ‘1em’ }}>
+          <details className="pay-history" style={{ marginTop: '1em' }}>
             <summary><b>Items received</b> ({delivered.length})</summary>
-            <ul className=”perf-list”>
+            <ul className="perf-list">
               {delivered.map((r) => (
                 <li key={r.id}>
                   <span><b>{what(r)}</b><small>received {fmtStamp(r.deliveredAt)}</small></span>
-                  <button className=”btn ghost small” onClick={() => setReturning(r)}>Return</button>
+                  <button className="btn ghost small" onClick={() => setReturning(r)}>Return</button>
                 </li>
               ))}
             </ul>
           </details>
         )}
-        {!data.requests.length ? <p className=”dim”>You haven’t asked for anything yet. The inventory in-charge approves requests; you confirm when you receive the item.</p> : (
+        {!data.requests.length ? <p className="dim">You haven’t asked for anything yet. The inventory in-charge approves requests; you confirm when you receive the item.</p> : (
           <ul className="perf-list">
             {data.requests.filter((r) => r.status !== 'approved').slice(0, 30).map((r) => (
               <li key={r.id}>
