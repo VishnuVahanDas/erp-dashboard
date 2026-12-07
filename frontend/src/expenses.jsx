@@ -1,7 +1,7 @@
 /* Expense claims: employee submit, manager approve, accounts mark paid, receiver confirm. */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Avatar, Empty, Icon, Modal, Stat, Toasts, call, todayStr } from './ui.jsx';
+import { useCallback, useEffect, useState } from 'react';
+import { Empty, Modal, Toasts, call, usePeople } from './ui.jsx';
 
 const STATUS_PILL = { pending: 'warn', approved: 'live', accounts_review: 'warn', receiver_pending: 'warn', completed: 'live', cancelled: 'bad' };
 const STATUS_LABEL = { pending: 'Pending', approved: 'Approved', accounts_review: 'Awaiting Accounts', receiver_pending: 'Awaiting Receiver', completed: 'Completed', cancelled: 'Cancelled' };
@@ -30,21 +30,24 @@ function ExpenseList({ expenses, me, onApprove, onReject, onMarkPaid, onConfirmR
       onRefresh();
     } catch (err) {
       setError(err.message);
+    } finally {
       setBusy(false);
     }
   };
 
-  if (!expenses?.length) return <Empty text="No expenses" />;
+  if (!expenses?.length) return <Empty title="No expense claims" />;
 
   return (
     <div className="list">
       {selected && (
-        <Modal onClose={() => { setSelected(null); setAction(null); setError(null); }}>
+        <Modal title="Expense claim" onClose={() => { setSelected(null); setAction(null); setError(null); }}>
           <h3>{STATUS_LABEL[selected.status]}</h3>
           <p>{selected.type} · {selected.remark} · Rs {selected.amount}</p>
+          <p>{selected.name} → {selected.receiverName}</p>
           {error && <p className="error">{error}</p>}
           <div className="actions">
-            {selected.status === 'pending' && (me.roles.includes('director') || me.roles.includes('manager')) && (
+            {selected.status === 'pending' && selected.accountId !== me.id
+              && (me.roles.includes('director') || me.roles.includes('manager')) && (
               <>
                 <button onClick={() => setAction('approve')} disabled={busy}>Approve</button>
                 <button onClick={() => setAction('reject')} disabled={busy} className="alt">Reject</button>
@@ -84,11 +87,11 @@ function ExpenseList({ expenses, me, onApprove, onReject, onMarkPaid, onConfirmR
   );
 }
 
-function ExpenseForm({ me, onDone, receiverList = [] }) {
+function ExpenseForm({ me, onDone, onCancel, receiverList = [] }) {
   const [type, setType] = useState('');
   const [remark, setRemark] = useState('');
   const [amount, setAmount] = useState('');
-  const [receiverId, setReceiverId] = useState('');
+  const [receiverId, setReceiverId] = useState(String(me.id)); // usually the claimant is paid back
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -115,7 +118,10 @@ function ExpenseForm({ me, onDone, receiverList = [] }) {
         headers: { Authorization: `Bearer ${me.token}` },
         body: form
       });
-      if (!response.ok) throw new Error(await response.text());
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || `submit failed (${response.status})`);
+      }
 
       onDone('Expense claim submitted');
     } catch (err) {
@@ -141,22 +147,32 @@ function ExpenseForm({ me, onDone, receiverList = [] }) {
       <input type="file" onChange={e => setFile(e.target.files?.[0])} />
 
       <button type="submit" disabled={busy}>{busy ? 'Submitting...' : 'Submit'}</button>
+      <button type="button" className="alt" onClick={onCancel} disabled={busy}>Cancel</button>
     </form>
   );
 }
 
+/**
+ * Own claims (managers: plus their reportees'; directors: everyone's), plus the claims waiting on
+ * me as the receiver, so whoever was named receiver can confirm from here.
+ */
 export function MyExpenses({ me, onLoaded }) {
   const [list, setList] = useState([]);
   const [openForm, setOpenForm] = useState(false);
-  const [receivers, setReceivers] = useState([]);
+  const receivers = usePeople(me.token);
   const [notice, setNotice] = useState(null);
   const [error, setError] = useState(null);
 
   const load = useCallback(async () => {
     try {
-      const e = await call('GET', '/api/expenses', null, me.token);
-      setList(e.expenses || []);
-      onLoaded?.(e.expenses || []);
+      const [mine, toReceive] = await Promise.all([
+        call('GET', '/api/expenses', null, me.token),
+        call('GET', '/api/expenses/receive-queue', null, me.token),
+      ]);
+      const seen = new Set((mine.expenses || []).map((e) => e.id));
+      const all = [...(toReceive.expenses || []).filter((e) => !seen.has(e.id)), ...(mine.expenses || [])];
+      setList(all);
+      onLoaded?.(all);
     } catch (err) {
       setError(err.message);
     }
@@ -186,11 +202,11 @@ export function MyExpenses({ me, onLoaded }) {
 
   return (
     <>
-      {notice && <Toasts items={[{ text: notice }]} />}
-      {error && <Toasts items={[{ text: error, style: 'bad' }]} />}
+      <Toasts notice={notice} error={error} onClose={() => setError(null)} />
 
       {openForm ? (
-        <ExpenseForm me={me} onDone={notice => { setNotice(notice); setOpenForm(false); load(); }} receiverList={receivers} />
+        <ExpenseForm me={me} onDone={notice => { setNotice(notice); setOpenForm(false); load(); }}
+                     onCancel={() => setOpenForm(false)} receiverList={receivers} />
       ) : (
         <>
           <div className="toolbar">
@@ -203,15 +219,18 @@ export function MyExpenses({ me, onLoaded }) {
   );
 }
 
+/** The accounts team's queue: approved claims to mark paid / unpaid. */
 export function AccountsExpenses({ me }) {
   const [list, setList] = useState([]);
   const [error, setError] = useState(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     call('GET', '/api/expenses/accounts', null, me.token)
       .then(e => setList(e.expenses || []))
       .catch(err => setError(err.message));
   }, [me.token]);
+
+  useEffect(() => { load(); }, [load]);
 
   const markPaid = useCallback(async (id, status) => {
     await call('POST', `/api/expenses/${id}/mark-paid`, { status }, me.token);
@@ -219,30 +238,19 @@ export function AccountsExpenses({ me }) {
 
   return (
     <>
-      {error && <Toasts items={[{ text: error, style: 'bad' }]} />}
-      <ExpenseList expenses={list} me={me} onMarkPaid={markPaid} onRefresh={() => {}} />
+      <Toasts error={error} onClose={() => setError(null)} />
+      <h3>Awaiting accounts</h3>
+      <ExpenseList expenses={list} me={me} onMarkPaid={markPaid} onRefresh={load} />
     </>
   );
 }
 
-export function ReceiveQueue({ me }) {
-  const [list, setList] = useState([]);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    call('GET', '/api/expenses/receive-queue', null, me.token)
-      .then(e => setList(e.expenses || []))
-      .catch(err => setError(err.message));
-  }, [me.token]);
-
-  const confirmReceipt = useCallback(async (id, status) => {
-    await call('POST', `/api/expenses/${id}/confirm-receipt`, { status }, me.token);
-  }, [me.token]);
-
+/** The Expenses tab: the accounts queue for the accounts team, then one's own claims. */
+export function ExpensesTab({ me }) {
   return (
     <>
-      {error && <Toasts items={[{ text: error, style: 'bad' }]} />}
-      <ExpenseList expenses={list} me={me} onConfirmReceipt={confirmReceipt} onRefresh={() => {}} />
+      {me.roles.includes('accounts') && <AccountsExpenses me={me} />}
+      <MyExpenses me={me} />
     </>
   );
 }

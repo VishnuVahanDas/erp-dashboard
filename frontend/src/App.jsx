@@ -12,7 +12,7 @@ import { WorkCalendar } from './calendar.jsx';
 import { NotificationBell } from './notify.jsx';
 import { EmployeeInventory, OpsInventory } from './inventory.jsx';
 import { OrgChart } from './orgchart.jsx';
-import { MyExpenses, AccountsExpenses, ReceiveQueue } from './expenses.jsx';
+import { ExpensesTab } from './expenses.jsx';
 import { Issues } from './issues.jsx';
 
 const TOKEN_KEY = 'attendance_token';
@@ -52,10 +52,11 @@ function Clock() {
 
 
 function RoleSwitch({ roles, role, onSwitch }) {
-  if (roles.length < 2) return null;
+  const dashboards = ROLE_ORDER.filter((r) => roles.includes(r)); // 'accounts' has no dashboard of its own
+  if (dashboards.length < 2) return null;
   return (
     <div className="role-switch" role="tablist" aria-label="Switch dashboard role">
-      {roles.map((r) => (
+      {dashboards.map((r) => (
         <button key={r} role="tab" aria-selected={r === role} className={r === role ? 'active' : ''}
                 title={`Switch to ${ROLE_META[r].label} dashboard`} onClick={() => onSwitch(r)}>
           <Icon name={ROLE_META[r].icon} size={15} /><span>{ROLE_META[r].label}</span>
@@ -343,7 +344,7 @@ function EmployeeView({ me, ctx }) {
       {tab === 'mbo' && <EmployeeMbo me={me} threads={mbos} reload={loadMbo} />}
       {tab === 'payslips' && <EmployeePayslips me={me} />}
       {tab === 'inventory' && <EmployeeInventory me={me} />}
-      {tab === 'expenses' && <MyExpenses me={me} />}
+      {tab === 'expenses' && <ExpensesTab me={me} />}
       {tab === 'issues' && <Issues me={me} />}
       {tab === 'org' && <OrgChart me={me} />}
 
@@ -457,6 +458,7 @@ function RoleChips({ roles }) {
       {ROLE_ORDER.filter((r) => roles.includes(r)).map((r) => (
         <span key={r} className={`role ${r}`}>{ROLE_META[r].label}</span>
       ))}
+      {roles.includes('accounts') && <span className="role accounts">Accounts</span>}
     </div>
   );
 }
@@ -604,9 +606,14 @@ function PersonForm({ me, isDirector, person, onClose, onSaved }) {
                   <Icon name={ROLE_META[r].icon} size={15} />{ROLE_META[r].label}
                 </label>
               ))}
+              <label className={`role-pick ${roles.includes('accounts') ? 'on' : ''}`}>
+                <input type="checkbox" checked={roles.includes('accounts')} onChange={() => toggleRole('accounts')} />
+                <Icon name="money" size={15} />Accounts
+              </label>
             </div>
             <small className="dim">Everyone is an employee. Add Manager or Director on top; they switch between dashboards.
-              A director who isn't on the staff can untick Employee (no My dashboard, no employee ID on the org chart).</small>
+              A director who isn't on the staff can untick Employee (no My dashboard, no employee ID on the org chart).
+              Accounts marks approved expense claims paid (no dashboard of its own).</small>
           </fieldset>
         )}
 
@@ -990,7 +997,7 @@ function OpsView({ me, ctx, scope }) {
       {tab === 'mbo' && <OpsMbo me={me} isDirector={isDirector} threads={mbos} people={people} reload={loadMbo} />}
       {tab === 'payroll' && <OpsPayroll me={me} isDirector={isDirector} people={people} />}
       {tab === 'inventory' && <OpsInventory me={me} isDirector={isDirector} people={people} />}
-      {tab === 'expenses' && (me.roles.includes('accounts') ? <AccountsExpenses me={me} /> : <MyExpenses me={me} />)}
+      {tab === 'expenses' && <ExpensesTab me={me} />}
       {tab === 'issues' && <Issues me={me} />}
       {tab === 'org' && <OrgChart me={me} isDirector={isDirector} />}
 

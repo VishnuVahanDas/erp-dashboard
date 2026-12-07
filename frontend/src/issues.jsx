@@ -1,13 +1,13 @@
 /* Issues/Complaints: register, track status, resolve. */
 
 import { useCallback, useEffect, useState } from 'react';
-import { Empty, Icon, Modal, Toasts, call } from './ui.jsx';
+import { Empty, Modal, Toasts, call, usePeople } from './ui.jsx';
 
 const STATUS_PILL = { hold: 'idle', on: 'warn', resolved: 'live' };
 const STATUS_LABEL = { hold: 'On Hold', on: 'In Progress', resolved: 'Resolved' };
 
 function IssueList({ issues, me, onSelect, onStatusChange, onRefresh }) {
-  if (!issues?.length) return <Empty text="No issues" />;
+  if (!issues?.length) return <Empty title="No issues" />;
 
   return (
     <div className="list">
@@ -60,7 +60,7 @@ function IssueDetail({ issue, me, onClose, onStatusChange, onRefresh }) {
   };
 
   return (
-    <Modal onClose={onClose}>
+    <Modal title="Issue" onClose={onClose}>
       <div className="detail">
         <h3>{issue.subject}</h3>
         {error && <p className="error">{error}</p>}
@@ -131,7 +131,7 @@ function CreateIssueDialog({ me, onClose, onDone, accountList = [] }) {
   };
 
   return (
-    <Modal onClose={onClose}>
+    <Modal title="Register issue" onClose={onClose}>
       <form onSubmit={submit} className="form">
         <h3>Register Issue</h3>
         {error && <p className="error">{error}</p>}
@@ -156,6 +156,7 @@ export function Issues({ me, onLoaded }) {
   const [openCreate, setOpenCreate] = useState(false);
   const [notice, setNotice] = useState(null);
   const [error, setError] = useState(null);
+  const people = usePeople(me.token);
 
   const load = useCallback(async () => {
     try {
@@ -171,15 +172,15 @@ export function Issues({ me, onLoaded }) {
 
   return (
     <>
-      {notice && <Toasts items={[{ text: notice }]} />}
-      {error && <Toasts items={[{ text: error, style: 'bad' }]} />}
+      <Toasts notice={notice} error={error} onClose={() => setError(null)} />
 
       <div className="toolbar">
         <button onClick={() => setOpenCreate(true)} className="primary">+ Register Issue</button>
       </div>
 
       {openCreate && (
-        <CreateIssueDialog me={me} onClose={() => setOpenCreate(false)} onDone={msg => { setNotice(msg); setOpenCreate(false); load(); }} />
+        <CreateIssueDialog me={me} accountList={people} onClose={() => setOpenCreate(false)}
+                           onDone={msg => { setNotice(msg); setOpenCreate(false); load(); }} />
       )}
 
       {selected && (

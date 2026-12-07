@@ -122,6 +122,18 @@ export async function call(method, url, body, token) {
   return data;
 }
 
+/** Active people ({id, name}, by name) for a "pick a person" list, from GET /api/org-chart (open to everyone signed in). */
+export function usePeople(token) {
+  const [people, setPeople] = useState([]);
+  useEffect(() => {
+    call('GET', '/api/org-chart', null, token)
+      .then((d) => setPeople((d.people || []).map((p) => ({ id: p.id, name: p.name }))
+        .sort((a, b) => a.name.localeCompare(b.name))))
+      .catch(() => setPeople([]));
+  }, [token]);
+  return people;
+}
+
 export function Toasts({ notice, error, onClose }) {
   if (!notice && !error) return null;
   return (

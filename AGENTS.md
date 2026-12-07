@@ -52,7 +52,12 @@ backend/   Java 25, Spring Boot 4.1 (webmvc, jdbc, actuator), Maven wrapper
                                  cuts is PayrollRules.SHIFT_MIN = 8:30 h); payroll pays approved days
     inventory/Inventory{Controller,Service,Repository}  /inventory/* items + stock, item requests, the in-charge
                                  list (own tables; in-charge is a list directors keep, not a role); approve
-                                 locks the item row (FOR UPDATE) before taking stock
+                                 locks the item row (FOR UPDATE) before taking stock; requests carry a priority
+    expense/Expense{Controller,Service,Repository}  /expenses/* claims with a receipt upload (multipart, 5 MB):
+                                 pending -> manager/director approves -> accounts marks paid -> receiver confirms;
+                                 "accounts" is a role (AuthService.ACCOUNTS) with no dashboard of its own
+    issue/Issue{Controller,Service,Repository}  /issues/* complaints: hold / on / resolved, history in
+                                 issue_comments; seen by director, issuer, assignee, issuer's managers
   src/test/java/org/ajeet/       unit tests for the pay, leave and overtime rules
 tools/parity/  API snapshot + diff, to prove a backend refactor changes no response
 frontend/  React 19 + Vite 6, plain JSX, no router or state library
@@ -70,6 +75,8 @@ frontend/  React 19 + Vite 6, plain JSX, no router or state library
                  items & stock), read-only history (director / manager), in-charge list (director)
   src/orgchart.jsx  Org chart tab (all roles): centred on one person (managers above, peers beside, team
                  below), per-card team toggle, levels over 4 people wrap into a box of rows, search; directors also see the "no reporting manager" list
+  src/expenses.jsx  Expenses tab (all roles): own claims + claims to receive, accounts queue for the accounts role
+  src/issues.jsx    Issues tab (all roles): register, status + comment history
   src/notify.jsx   notifications bell (GET /api/notifications)
   src/calendar.jsx  My calendar on the employee's My dashboard: holidays, leave and attendance per day;
                  its day rules copy PayrollRules (SHIFT_MIN, HALF_DAY_REQUIRED_MIN, GRACE_MIN), so change both together
@@ -86,7 +93,8 @@ docker-compose.yml  db (postgres:17) + backend + web (nginx), project name pinne
   module in the frontend.
   - **Controller:** `@RequestMapping("/api/...")`; `@CurrentAccount
     AuthService.Account me` first (so the session is checked before the body);
-    `Guard.requireRole` for roles; a body as `@RequestBody(required = false)
+    `Guard.requireRole` for roles (static: call it, don't inject `Guard`, Spring can't build it
+    and the app won't start); a body as `@RequestBody(required = false)
     byte[]` read with `JsonBody`, fields read with defaults
     (`path("x").asString("")`, `asLong(0)`, `JsonBody.number`); path ids as
     `{id:\d+}` strings parsed with `Long.parseLong`; responses are records or
@@ -109,7 +117,11 @@ docker-compose.yml  db (postgres:17) + backend + web (nginx), project name pinne
     pending requests to `PayrollRepository.pendingRequests`.
   - **SQL in text blocks:** Java strips trailing spaces on each text-block line,
     so `"""...account_id """ + "IN (...)"` becomes `account_idIN`. Start
-    a joined fragment with its own space (see `IN_RUN`).
+    a joined fragment with its own space (see `IN_RUN`). The same goes for
+    `WHERE """ + where + """ORDER BY...` (`WHEREr.id = ?ORDER BY`): end the text
+    block on its own line and join `"WHERE (" + where + ") ORDER BY ..."`.
+    INSERTs that must return the new id use `RETURNING id` with
+    `.query(Long.class).single()`; `.update()` returns the row count.
   - **Repository:** SQL on `JdbcClient` (no JPA). It creates its own tables in
     its constructor (next point); `@DependsOn` when its tables reference another
     area's (`authRepository` for accounts).

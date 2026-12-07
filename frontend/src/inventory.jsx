@@ -188,9 +188,9 @@ function RequestTable({ requests, showName = true, empty }) {
           <tbody>
             {shown.map((r) => (
               <tr key={r.id}>
-                {showName && <td><span className=”who”><Avatar label={r.name} /><span>{r.name}<small>{r.email}</small></span></span></td>}
-                <td><b>{what(r)}</b>{r.reason && <small className=”sub reason” title={r.reason}>”{r.reason}”</small>}</td>
-                <td className=”mono”>{fmtStamp(r.createdAt)}</td>
+                {showName && <td><span className="who"><Avatar label={r.name} /><span>{r.name}<small>{r.email}</small></span></span></td>}
+                <td><b>{what(r)}</b>{r.reason && <small className="sub reason" title={r.reason}>“{r.reason}”</small>}</td>
+                <td className="mono">{fmtStamp(r.createdAt)}</td>
                 <td><span className={`pill ${PRIORITY_PILL[r.priority] || 'idle'}`}>{PRIORITY_LABEL[r.priority] || r.priority}</span></td>
                 <td><span className={`pill ${PILL[r.status]}`}>{STATUS[r.status]}</span></td>
                 <td>{r.decidedBy || '—'}<small className="sub">{r.decidedAt ? fmtStamp(r.decidedAt) : ''}</small>

@@ -30,8 +30,6 @@ public class ExpenseService {
 
     public record ExpenseInput(String type, String remark, BigDecimal amount, Long receiverId, byte[] attachment, String fileName) {}
 
-    private static final String TEAM = """
-            %1$s <> ? AND %1$s IN (SELECT employee_id FROM reporting_lines WHERE manager_id = ?)""";
     private static final long MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
 
     private final ExpenseRepository repo;
@@ -46,20 +44,15 @@ public class ExpenseService {
         return repo.requests("r.account_id = ?", accountId);
     }
 
+    /** A manager's own claims and their reportees'. */
     public List<ExpenseRequest> forTeam(long managerId) {
-        return repo.requests(TEAM.formatted("r.account_id"), managerId, managerId);
+        return repo.requests("""
+                r.account_id = ? OR r.account_id IN (SELECT employee_id FROM reporting_lines WHERE manager_id = ?)""",
+                managerId, managerId);
     }
 
     public List<ExpenseRequest> forReceiver(long receiverId) {
         return repo.requests("r.receiver_id = ? AND r.status IN ('receiver_pending')", receiverId);
-    }
-
-    public List<ExpenseRequest> pendingApproval(long managerId) {
-        return repo.requests("""
-                (r.account_id <> ? AND r.account_id IN (SELECT employee_id FROM reporting_lines WHERE manager_id = ?)
-                 OR r.status = 'approved')
-                AND r.status = 'pending'
-                """, managerId, managerId);
     }
 
     public List<ExpenseRequest> forAccountsReview() {
@@ -70,16 +63,23 @@ public class ExpenseService {
         return repo.requests("true");
     }
 
-    public ExpenseRequest getById(long id) {
-        return repo.getById(id);
+    /** One claim, for someone who may see it (see {@link #requireCanSee}). */
+    public ExpenseRequest detail(AuthService.Account who, long id) {
+        ExpenseRequest r = require(id);
+        requireCanSee(who, r);
+        return r;
     }
 
     public List<Attachment> getAttachments(long requestId) {
         return repo.getAttachments(requestId);
     }
 
-    public byte[] getAttachmentData(long attachmentId) {
-        return repo.getAttachmentData(attachmentId);
+    /** An attachment's file, for someone who may see its claim. */
+    public byte[] attachment(AuthService.Account who, long id, long attachmentId) {
+        requireCanSee(who, require(id));
+        byte[] data = repo.getAttachmentData(id, attachmentId);
+        if (data == null) throw new IllegalArgumentException("attachment not found");
+        return data;
     }
 
     // ---------------------------------------------------------------- writes
@@ -176,9 +176,24 @@ public class ExpenseService {
         return r;
     }
 
+    /** Nobody decides their own claim; otherwise a director, or the claimant's reporting manager. */
     private boolean canApprove(AuthService.Account who, long claimantId) {
+        if (claimantId == who.id())
+            throw new Forbidden("you can't decide your own expense claim");
         if (who.roles().contains("director"))
             return true;
         return repo.manages(who.id(), claimantId);
+    }
+
+    /**
+     * A claim (and its receipts) is seen by the claimant, the receiver, a director, the accounts
+     * team and the claimant's reporting managers; nobody else.
+     */
+    private void requireCanSee(AuthService.Account who, ExpenseRequest r) {
+        if (r.accountId() == who.id() || r.receiverId() == who.id()
+                || who.has(AuthService.DIRECTOR) || who.has(AuthService.ACCOUNTS)
+                || repo.manages(who.id(), r.accountId()))
+            return;
+        throw new Forbidden("you can't see this expense claim");
     }
 }

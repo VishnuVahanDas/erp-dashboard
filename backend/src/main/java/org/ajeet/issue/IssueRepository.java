@@ -65,8 +65,7 @@ class IssueRepository {
                         JOIN accounts c ON c.id = i.created_by
                         LEFT JOIN accounts a ON a.id = i.assigned_to
                         LEFT JOIN accounts r ON r.id = i.resolved_by
-                        WHERE """ + where + """
-                        ORDER BY i.updated_at DESC""")
+                        """ + "WHERE (" + where + ") ORDER BY i.updated_at DESC")
                 .params(params)
                 .query((rs, n) -> new IssueService.Issue(
                         rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5),
@@ -121,15 +120,15 @@ class IssueRepository {
     long create(long createdBy, String subject, String against, String description, Long assignedTo) {
         return db.sql("""
                 INSERT INTO issues (created_by, subject, against, description, assigned_to)
-                VALUES (?, ?, ?, ?, ?)""")
+                VALUES (?, ?, ?, ?, ?) RETURNING id""")
                 .params(createdBy, subject, against, description != null ? description : "", assignedTo)
-                .update();
+                .query(Long.class).single();
     }
 
     int updateStatus(long id, String newStatus, long changedBy, String comment) {
         db.sql("""
-                INSERT INTO issue_comments (issue_id, changed_by, new_status, comment)
-                SELECT id, ?, ?, ? FROM issues WHERE id = ?""")
+                INSERT INTO issue_comments (issue_id, changed_by, old_status, new_status, comment)
+                SELECT id, ?, status, ?, ? FROM issues WHERE id = ?""")
                 .params(changedBy, newStatus, comment != null ? comment : "", id)
                 .update();
 
@@ -143,8 +142,8 @@ class IssueRepository {
 
     int resolve(long id, long resolvedBy) {
         db.sql("""
-                INSERT INTO issue_comments (issue_id, changed_by, new_status, comment)
-                SELECT id, ?, 'resolved', '' FROM issues WHERE id = ? AND status <> 'resolved'""")
+                INSERT INTO issue_comments (issue_id, changed_by, old_status, new_status, comment)
+                SELECT id, ?, status, 'resolved', '' FROM issues WHERE id = ? AND status <> 'resolved'""")
                 .params(resolvedBy, id)
                 .update();
 

@@ -29,7 +29,9 @@ web-dashboard/
 │       ├── payroll/Payroll{Controller,Service,Repository}.java  salaries, holidays, monthly payroll runs, payslips
 │       ├── payroll/PayrollRules.java       the pay rules (no database; unit-tested)
 │       ├── overtime/Overtime{Controller,Service,Repository}.java  overtime claims and approvals (quarter-day tiers)
-│       └── inventory/Inventory{Controller,Service,Repository}.java  items, stock, item requests, in-charges
+│       ├── inventory/Inventory{Controller,Service,Repository}.java  items, stock, item requests, in-charges
+│       ├── expense/Expense{Controller,Service,Repository}.java  expense claims, receipts, accounts, receiver
+│       └── issue/Issue{Controller,Service,Repository}.java  issues / complaints and their status history
 ├── tools/parity/        API snapshot + diff (see Testing)
 └── frontend/            React 19 + Vite 6 (Node 22, see .nvmrc)
 ```
@@ -120,6 +122,7 @@ There is no self sign-up. Accounts are created inside the portal:
 | Manager  | See attendance of the people who report to them; add **employees** only (must name at least one reporting manager); set a reportee's personal leave quota. |
 | Employee | See their own attendance. Every account is an employee, except a director who is only a director (not on the staff): for a director the Employee role can be unticked, which removes their My dashboard and the "No employee ID / No designation" placeholders on the org chart. Removing Director from such a person makes them an employee again. |
 | Inventory in-charge | Not a role but a list a director keeps (**Inventory → Inventory in-charges**); any account can be on it. Keeps the items and stock and approves or declines item requests (never their own). |
+| Accounts | A role a director ticks in the person dialog, on top of the others; no dashboard of its own. Marks approved expense claims paid or unpaid (Expenses tab) and may open any claim. |
 
 One person can hold several roles; the sidebar switcher changes the dashboard
 (the last choice is remembered per browser). An employee can report to several
@@ -415,7 +418,7 @@ zero.
 | Method | Path | Who | Body / result |
 | ------ | ---- | --- | ------------- |
 | GET  | `/api/inventory/my` | signed in | `{incharge, items (available), requests (own)}` |
-| POST | `/api/inventory/requests` | signed in | `{itemId, quantity, reason?}` |
+| POST | `/api/inventory/requests` | signed in | `{itemId, quantity, reason?, priority?}` — priority `low` / `medium` / `high` / `critical`; lists show the highest first |
 | POST | `/api/inventory/requests/{id}/cancel` | requester | while pending |
 | POST | `/api/inventory/requests/{id}/received` | requester | confirms delivery of an approved request |
 | POST | `/api/inventory/requests/{id}/approve`, `/reject` | in-charge (never own) | `{note}`: optional to approve, required to reject; approve takes the stock |
@@ -426,6 +429,45 @@ zero.
 | GET  | `/api/inventory/incharges` | director | `{incharges}` |
 | POST | `/api/inventory/incharges` | director | `{accountId}` (an active account) |
 | DELETE | `/api/inventory/incharges/{accountId}` | director | removes them from the list |
+
+**Expenses:** anyone signed in claims money back on the **Expenses** tab: type,
+remark (project / tag), amount, the **receiver** (the person to be paid, you by
+default; any active person) and an optional receipt (photo, PDF..., up to 5 MB,
+stored in the database). The claimant's reporting manager or a director approves
+or rejects it (nobody decides their own claim); the **accounts** team then marks
+it paid or unpaid, and the receiver confirms they received it (or not), which
+completes it. The Expenses tab lists your own claims and the ones waiting on you
+as receiver; managers also see their reportees' claims, directors everyone's,
+and the accounts role gets an "Awaiting accounts" queue above. A claim and its
+receipt can be opened only by the claimant, the receiver, a director, the
+accounts team and the claimant's managers.
+
+| Method | Path | Who | Body / result |
+| ------ | ---- | --- | ------------- |
+| GET  | `/api/expenses` | signed in | `{expenses}`: own (employee); own + reportees' (manager); all (director) |
+| GET  | `/api/expenses/receive-queue` | signed in | claims waiting on you as receiver |
+| GET  | `/api/expenses/accounts` | accounts | approved claims to mark paid / unpaid |
+| GET  | `/api/expenses/{id}` | see above | `{expense, attachments}` |
+| GET  | `/api/expenses/{id}/attachment/{attachmentId}` | see above | the receipt file |
+| POST | `/api/expenses` | signed in | multipart form: `type, remark?, amount, receiverId, attachment?` → `{id}` |
+| POST | `/api/expenses/{id}/approve`, `/reject` | claimant's manager or a director (never own) | `{note?}` while pending |
+| POST | `/api/expenses/{id}/mark-paid` | accounts | `{status: paid \| unpaid}` |
+| POST | `/api/expenses/{id}/confirm-receipt` | the receiver | `{status: received \| not_received}` |
+
+**Issues:** anyone signed in registers an issue or complaint on the **Issues**
+tab: subject, against (a person or department), description and optionally a
+person to handle it. It starts **on hold**, moves to **in progress** and ends
+**resolved**; each change is kept with who made it, when and an optional
+comment. An issue is seen and updated by a director, the person who raised it,
+the person it's assigned to and the issuer's reporting managers.
+
+| Method | Path | Who | Body / result |
+| ------ | ---- | --- | ------------- |
+| GET  | `/api/issues` | signed in | `{issues}` you may see (all for a director) |
+| GET  | `/api/issues/{id}` | see above | `{issue, comments}` (the status history) |
+| POST | `/api/issues` | signed in | `{subject, against, description?, assignedTo?}` → `{id}` |
+| POST | `/api/issues/{id}/status` | see above | `{status: hold \| on \| resolved, comment?}` |
+| POST | `/api/issues/{id}/resolve` | see above | marks it resolved |
 
 **Missed punches:** a past day with an odd number of device punches (checked in
 but never out, or out without an in) counts as incomplete. For the last 31 days

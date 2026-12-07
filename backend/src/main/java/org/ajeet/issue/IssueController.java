@@ -28,13 +28,11 @@ class IssueController {
         return Map.of("issues", issues);
     }
 
-    @GetMapping("/{id}")
-    Map<String, Object> getById(@PathVariable long id, @CurrentAccount AuthService.Account me) {
-        IssueService.Issue issue = service.getById(id);
-        if (issue == null)
-            throw new IllegalArgumentException("issue not found");
-
-        List<IssueService.Comment> comments = service.getComments(id);
+    @GetMapping("/{id:\\d+}")
+    Map<String, Object> getById(@CurrentAccount AuthService.Account me, @PathVariable String id) {
+        long issueId = Long.parseLong(id);
+        IssueService.Issue issue = service.detail(me, issueId);
+        List<IssueService.Comment> comments = service.getComments(issueId);
         return Map.of("issue", issue, "comments", comments);
     }
 
@@ -56,7 +54,7 @@ class IssueController {
         return Map.of("id", id);
     }
 
-    @PostMapping("/{id}/status")
+    @PostMapping("/{id:\\d+}/status")
     Map<String, String> updateStatus(@PathVariable long id,
                                       @RequestBody(required = false) byte[] body,
                                       @CurrentAccount AuthService.Account me) {
@@ -68,7 +66,7 @@ class IssueController {
         return Map.of("status", status);
     }
 
-    @PostMapping("/{id}/resolve")
+    @PostMapping("/{id:\\d+}/resolve")
     Map<String, String> resolve(@PathVariable long id,
                                 @CurrentAccount AuthService.Account me) {
         service.resolve(me, id);

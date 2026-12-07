@@ -46,8 +46,12 @@ public class IssueService {
                 """, me.id(), me.id(), me.id());
     }
 
-    public Issue getById(long id) {
-        return repo.getById(id);
+    /** One issue, for someone who may see it: the same people who may update it. */
+    public Issue detail(AuthService.Account who, long id) {
+        Issue issue = require(id);
+        if (!canUpdate(who, issue))
+            throw new Forbidden("you can't see this issue");
+        return issue;
     }
 
     public List<Comment> getComments(long issueId) {

@@ -21,12 +21,10 @@ import java.util.Map;
 class ExpenseController {
 
     private final ExpenseService service;
-    private final Guard guard;
     private final JsonBody json;
 
-    ExpenseController(ExpenseService service, Guard guard, JsonBody json) {
+    ExpenseController(ExpenseService service, JsonBody json) {
         this.service = service;
-        this.guard = guard;
         this.json = json;
     }
 
@@ -47,7 +45,7 @@ class ExpenseController {
 
     @GetMapping("/accounts")
     Map<String, Object> forAccountsReview(@CurrentAccount AuthService.Account me) {
-        guard.requireRole(me, "accounts");
+        Guard.requireRole(me, "accounts");
         List<ExpenseService.ExpenseRequest> expenses = service.forAccountsReview();
         return Map.of("expenses", expenses);
     }
@@ -58,25 +56,18 @@ class ExpenseController {
         return Map.of("expenses", expenses);
     }
 
-    @GetMapping("/{id}")
-    Map<String, Object> getById(@PathVariable long id, @CurrentAccount AuthService.Account me) {
-        ExpenseService.ExpenseRequest expense = service.getById(id);
-        if (expense == null)
-            throw new IllegalArgumentException("expense not found");
-        List<ExpenseService.Attachment> attachments = service.getAttachments(id);
+    @GetMapping("/{id:\\d+}")
+    Map<String, Object> getById(@CurrentAccount AuthService.Account me, @PathVariable String id) {
+        long expenseId = Long.parseLong(id);
+        ExpenseService.ExpenseRequest expense = service.detail(me, expenseId);
+        List<ExpenseService.Attachment> attachments = service.getAttachments(expenseId);
         return Map.of("expense", expense, "attachments", attachments);
     }
 
-    @GetMapping("/{id}/attachment/{attachmentId}")
-    ResponseEntity<byte[]> downloadAttachment(@PathVariable long id, @PathVariable long attachmentId,
-                                              @CurrentAccount AuthService.Account me) {
-        ExpenseService.ExpenseRequest expense = service.getById(id);
-        if (expense == null)
-            throw new IllegalArgumentException("expense not found");
-
-        byte[] data = service.getAttachmentData(attachmentId);
-        if (data == null)
-            throw new IllegalArgumentException("attachment not found");
+    @GetMapping("/{id:\\d+}/attachment/{attachmentId:\\d+}")
+    ResponseEntity<byte[]> downloadAttachment(@CurrentAccount AuthService.Account me,
+                                              @PathVariable String id, @PathVariable String attachmentId) {
+        byte[] data = service.attachment(me, Long.parseLong(id), Long.parseLong(attachmentId));
 
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION,
@@ -107,37 +98,37 @@ class ExpenseController {
         return Map.of("id", id);
     }
 
-    @PostMapping("/{id}/approve")
+    @PostMapping("/{id:\\d+}/approve")
     Map<String, String> approve(@PathVariable long id,
                                 @RequestBody(required = false) byte[] body,
                                 @CurrentAccount AuthService.Account me) {
-        guard.requireAnyRole(me, "director", "manager");
+        Guard.requireAnyRole(me, "director", "manager");
         String note = json.read(body).path("note").asString("");
         service.approve(me, id, note);
         return Map.of("status", "approved");
     }
 
-    @PostMapping("/{id}/reject")
+    @PostMapping("/{id:\\d+}/reject")
     Map<String, String> reject(@PathVariable long id,
                                @RequestBody(required = false) byte[] body,
                                @CurrentAccount AuthService.Account me) {
-        guard.requireAnyRole(me, "director", "manager");
+        Guard.requireAnyRole(me, "director", "manager");
         String note = json.read(body).path("note").asString("");
         service.reject(me, id, note);
         return Map.of("status", "rejected");
     }
 
-    @PostMapping("/{id}/mark-paid")
+    @PostMapping("/{id:\\d+}/mark-paid")
     Map<String, String> markPaid(@PathVariable long id,
                                  @RequestBody(required = false) byte[] body,
                                  @CurrentAccount AuthService.Account me) {
-        guard.requireRole(me, "accounts");
+        Guard.requireRole(me, "accounts");
         String status = json.read(body).path("status").asString("paid");
         service.markPaid(me, id, status);
         return Map.of("status", status);
     }
 
-    @PostMapping("/{id}/confirm-receipt")
+    @PostMapping("/{id:\\d+}/confirm-receipt")
     Map<String, String> confirmReceipt(@PathVariable long id,
                                        @RequestBody(required = false) byte[] body,
                                        @CurrentAccount AuthService.Account me) {

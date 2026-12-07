@@ -72,8 +72,7 @@ class ExpenseRepository {
                         JOIN accounts rec ON rec.id = r.receiver_id
                         LEFT JOIN accounts apr ON apr.id = r.approved_by
                         LEFT JOIN accounts dec ON dec.id = r.decided_by
-                        WHERE """ + where + """
-                        ORDER BY r.created_at DESC""")
+                        """ + "WHERE (" + where + ") ORDER BY r.created_at DESC")
                 .params(params)
                 .query((rs, n) -> new ExpenseService.ExpenseRequest(
                         rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getString(4),
@@ -123,9 +122,10 @@ class ExpenseRepository {
                 .list();
     }
 
-    byte[] getAttachmentData(long attachmentId) {
-        return db.sql("SELECT file_data FROM expense_attachments WHERE id = ?")
-                .params(attachmentId)
+    /** The file of one attachment of this claim (null when the claim has no such attachment). */
+    byte[] getAttachmentData(long requestId, long attachmentId) {
+        return db.sql("SELECT file_data FROM expense_attachments WHERE id = ? AND request_id = ?")
+                .params(attachmentId, requestId)
                 .query(byte[].class)
                 .optional()
                 .orElse(null);
@@ -136,9 +136,9 @@ class ExpenseRepository {
     long create(long accountId, String type, String remark, java.math.BigDecimal amount, long receiverId) {
         return db.sql("""
                 INSERT INTO expense_requests (account_id, type, remark, amount, receiver_id)
-                VALUES (?, ?, ?, ?, ?)""")
+                VALUES (?, ?, ?, ?, ?) RETURNING id""")
                 .params(accountId, type, remark, amount, receiverId)
-                .update();
+                .query(Long.class).single();
     }
 
     int approve(long id, long approvedBy, String note) {
@@ -186,7 +186,7 @@ class ExpenseRepository {
                 .update();
     }
 
-    long addAttachment(long requestId, String fileName, byte[] fileData) {
+    int addAttachment(long requestId, String fileName, byte[] fileData) {
         return db.sql("""
                 INSERT INTO expense_attachments (request_id, file_name, file_data)
                 VALUES (?, ?, ?)""")
