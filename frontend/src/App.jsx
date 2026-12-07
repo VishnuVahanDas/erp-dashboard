@@ -14,7 +14,7 @@ import { EmployeeInventory, OpsInventory } from './inventory.jsx';
 import { OrgChart } from './orgchart.jsx';
 import { ExpensesTab } from './expenses.jsx';
 import { Issues } from './issues.jsx';
-import { PhotoUpload } from './profile.jsx';
+import { PhotoUpload, ProfileMenu } from './profile.jsx';
 
 const TOKEN_KEY = 'attendance_token';
 const roleKey = (id) => `vyom_role_${id}`;
@@ -114,6 +114,7 @@ function Shell({ me, ctx, nav, tab, setTab, title, subtitle, actions, children }
             <NotificationBell me={me} role={ctx.role}
                               onGo={(t, as) => (as && as !== ctx.role ? ctx.switchRole(as, t) : setTab(t))} />
             <Clock />
+            <ProfileMenu me={me} onPhotoChange={() => window.location.reload()} />
             {actions}
           </div>
         </header>
@@ -341,7 +342,6 @@ function EmployeeView({ me, ctx }) {
       <Toasts error={error} onClose={() => setError(null)} />
 
       {tab === 'home' && <LeaveBalance me={me} />}
-      {tab === 'home' && <PhotoUpload me={me} onUpload={() => window.location.reload()} />}
       {tab === 'leave' && <EmployeeLeave me={me} />}
       {tab === 'mbo' && <EmployeeMbo me={me} threads={mbos} reload={loadMbo} />}
       {tab === 'payslips' && <EmployeePayslips me={me} />}

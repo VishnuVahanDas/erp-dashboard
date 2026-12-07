@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Avatar } from './ui.jsx';
+import { useRef, useState } from 'react';
+import { Avatar, Icon } from './ui.jsx';
 
 function PhotoUpload({ me, onUpload }) {
   const [uploading, setUploading] = useState(false);
@@ -26,7 +26,10 @@ function PhotoUpload({ me, onUpload }) {
         headers: { 'Authorization': `Bearer ${me.token}` },
         body: formData,
       });
-      if (!res.ok) throw new Error('Upload failed');
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `Upload failed (${res.status})`);
+      }
       onUpload?.();
     } catch (e) {
       setError(e.message);
@@ -82,6 +85,165 @@ function PhotoUpload({ me, onUpload }) {
         Remove photo
       </button>
     </section>
+  );
+}
+
+/** Profile menu for top-right corner: shows user photo and upload/remove options. */
+export function ProfileMenu({ me, onPhotoChange }) {
+  const [open, setOpen] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState(null);
+  const fileInputRef = useRef(null);
+
+  const handleFileSelect = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > 100 * 1024) {
+      setError('Photo must be under 100 KB');
+      return;
+    }
+
+    setUploading(true);
+    setError(null);
+
+    const formData = new FormData();
+    formData.append('photo', file);
+
+    try {
+      const res = await fetch('/api/photos', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${me.token}` },
+        body: formData,
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `Upload failed (${res.status})`);
+      }
+      onPhotoChange?.();
+      setOpen(false);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleRemove = async () => {
+    if (!confirm('Remove your photo?')) return;
+
+    setUploading(true);
+    setError(null);
+
+    try {
+      const res = await fetch(`/api/photos/${me.id}`, {
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${me.token}` },
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `Remove failed (${res.status})`);
+      }
+      onPhotoChange?.();
+      setError(null);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <div className="profile-menu" style={{ position: 'relative' }}>
+      <button
+        className="profile-btn"
+        onClick={() => setOpen(!open)}
+        title="Your profile photo"
+        disabled={uploading}
+        style={{
+          background: 'none',
+          border: 'none',
+          cursor: 'pointer',
+          padding: '4px',
+          borderRadius: '12px',
+          display: 'flex',
+          alignItems: 'center',
+        }}
+      >
+        <Avatar label={me.name || me.email} accountId={me.id} />
+      </button>
+
+      {open && (
+        <div
+          className="profile-dropdown"
+          style={{
+            position: 'absolute',
+            top: '100%',
+            right: 0,
+            marginTop: '8px',
+            background: 'var(--panel)',
+            border: '1px solid var(--line)',
+            borderRadius: '12px',
+            padding: '12px',
+            minWidth: '220px',
+            boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+            zIndex: 100,
+          }}
+          onMouseLeave={() => setOpen(false)}
+        >
+          <div style={{ marginBottom: '12px', textAlign: 'center' }}>
+            <Avatar label={me.name || me.email} accountId={me.id} />
+            <div style={{ marginTop: '8px', fontSize: '13px' }}>
+              <b>{me.name || me.email.split('@')[0]}</b>
+              <div style={{ color: 'var(--muted)', fontSize: '12px' }}>{me.email}</div>
+            </div>
+          </div>
+
+          <div style={{ marginBottom: '12px', borderTop: '1px solid var(--line)', paddingTop: '12px' }}>
+            <label style={{ display: 'block', marginBottom: '8px', cursor: 'pointer', fontSize: '13px' }}>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleFileSelect}
+                disabled={uploading}
+                style={{ display: 'none' }}
+              />
+              <span style={{ color: uploading ? 'var(--muted)' : 'var(--accent)' }}>
+                {uploading ? 'Uploading...' : '📸 Change photo'}
+              </span>
+            </label>
+            <button
+              onClick={handleRemove}
+              disabled={uploading}
+              style={{
+                display: 'block',
+                width: '100%',
+                textAlign: 'left',
+                fontSize: '13px',
+                color: 'var(--red)',
+                background: 'none',
+                border: 'none',
+                cursor: uploading ? 'default' : 'pointer',
+                padding: '4px 0',
+              }}
+            >
+              🗑️ Remove photo
+            </button>
+          </div>
+
+          {error && (
+            <div style={{ fontSize: '12px', color: 'var(--red)', marginTop: '8px', borderTop: '1px solid var(--line)', paddingTop: '8px' }}>
+              {error}
+            </div>
+          )}
+
+          <small style={{ display: 'block', color: 'var(--muted)', fontSize: '11px', marginTop: '8px' }}>
+            JPG or PNG, under 100 KB
+          </small>
+        </div>
+      )}
+    </div>
   );
 }
 
