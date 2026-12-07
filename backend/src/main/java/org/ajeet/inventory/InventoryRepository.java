@@ -44,6 +44,8 @@ class InventoryRepository {
                     item_id       BIGINT NOT NULL REFERENCES inventory_items(id),
                     quantity      INT NOT NULL CHECK (quantity > 0),
                     reason        TEXT NOT NULL DEFAULT '',
+                    priority      TEXT NOT NULL DEFAULT 'medium'
+                                  CHECK (priority IN ('low','medium','high','critical')),
                     status        TEXT NOT NULL DEFAULT 'pending'
                                   CHECK (status IN ('pending','approved','rejected','cancelled','delivered')),
                     decided_by    BIGINT REFERENCES accounts(id) ON DELETE SET NULL,
@@ -52,6 +54,7 @@ class InventoryRepository {
                     delivered_at  TIMESTAMPTZ,
                     created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
                 )""").update();
+        db.sql("ALTER TABLE inventory_requests ADD COLUMN IF NOT EXISTS priority TEXT NOT NULL DEFAULT 'medium' CHECK (priority IN ('low','medium','high','critical'))").update();
     }
 
     // ------------------------------------------------------------ in-charges
@@ -138,11 +141,11 @@ class InventoryRepository {
 
     // -------------------------------------------------------------- requests
 
-    /** Requests matching where (positional ? params), newest first. */
+    /** Requests matching where (positional ? params), by priority then newest first. */
     List<InventoryService.Request> requests(String where, Object... params) {
         return db.sql("""
                         SELECT r.id, r.account_id, COALESCE(NULLIF(a.full_name,''), a.email), a.email,
-                               r.item_id, i.name, r.quantity, r.reason, r.status,
+                               r.item_id, i.name, r.quantity, r.reason, r.priority, r.status,
                                COALESCE(NULLIF(d.full_name,''), d.email),
                                (EXTRACT(EPOCH FROM r.decided_at) * 1000)::bigint, r.decision_note,
                                (EXTRACT(EPOCH FROM r.delivered_at) * 1000)::bigint,
@@ -151,20 +154,20 @@ class InventoryRepository {
                         JOIN accounts a ON a.id = r.account_id
                         JOIN inventory_items i ON i.id = r.item_id
                         LEFT JOIN accounts d ON d.id = r.decided_by
-                        """ + "WHERE " + where + " ORDER BY r.created_at DESC LIMIT 500")
+                        """ + "WHERE " + where + " ORDER BY CASE r.priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END, r.created_at DESC LIMIT 500")
                 .params(params)
                 .query((rs, n) -> new InventoryService.Request(rs.getLong(1), rs.getLong(2), rs.getString(3),
                         rs.getString(4), rs.getLong(5), rs.getString(6), rs.getInt(7), rs.getString(8),
-                        rs.getString(9), rs.getString(10), (Long) rs.getObject(11), rs.getString(12),
-                        (Long) rs.getObject(13), rs.getLong(14)))
+                        rs.getString(9), rs.getString(10), rs.getString(11), (Long) rs.getObject(12), rs.getString(13),
+                        (Long) rs.getObject(14), rs.getLong(15)))
                 .list();
     }
 
-    long insertRequest(long accountId, long itemId, int quantity, String reason) {
+    long insertRequest(long accountId, long itemId, int quantity, String reason, String priority) {
         return db.sql("""
-                        INSERT INTO inventory_requests (account_id, item_id, quantity, reason)
-                        VALUES (?, ?, ?, ?) RETURNING id""")
-                .params(accountId, itemId, quantity, reason).query(Long.class).single();
+                        INSERT INTO inventory_requests (account_id, item_id, quantity, reason, priority)
+                        VALUES (?, ?, ?, ?, ?) RETURNING id""")
+                .params(accountId, itemId, quantity, reason, priority != null ? priority : "medium").query(Long.class).single();
     }
 
     /** Moves a request from one status to the next as a decision; 0 = it wasn't in that status any more. */

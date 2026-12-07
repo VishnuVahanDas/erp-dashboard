@@ -46,12 +46,13 @@ class InventoryController {
         return out;
     }
 
-    /** {itemId, quantity, reason?}. */
+    /** {itemId, quantity, reason?, priority?}. */
     @PostMapping("/requests")
     ResponseEntity<Map<String, Object>> request(@CurrentAccount AuthService.Account me,
                                                 @RequestBody(required = false) byte[] raw) {
         JsonNode b = json.read(raw);
-        long id = inventory.request(me, b.path("itemId").asLong(0), wholeNumber(b, "quantity"), b.path("reason").asString(""));
+        long id = inventory.request(me, b.path("itemId").asLong(0), wholeNumber(b, "quantity"),
+                                   b.path("reason").asString(""), b.path("priority").asString(null));
         return ResponseEntity.status(201).body(Map.of("ok", true, "id", id));
     }
 

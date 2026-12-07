@@ -46,8 +46,9 @@ public class AuthService {
     public static final String DIRECTOR = "director";
     public static final String MANAGER = "manager";
     public static final String EMPLOYEE = "employee";
+    public static final String ACCOUNTS = "accounts";
     /** Highest first - also the order the dashboard offers them in. */
-    public static final List<String> ROLES = List.of(DIRECTOR, MANAGER, EMPLOYEE);
+    public static final List<String> ROLES = List.of(DIRECTOR, MANAGER, EMPLOYEE, ACCOUNTS);
 
     private static final int PBKDF2_ITERATIONS = 65_536;
     private static final int KEY_BITS = 256;

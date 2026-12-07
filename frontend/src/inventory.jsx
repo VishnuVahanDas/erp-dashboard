@@ -9,6 +9,8 @@ import { Avatar, Empty, Icon, Modal, Toasts, call } from './ui.jsx';
 
 const PILL = { pending: 'warn', approved: 'done', delivered: 'live', rejected: 'bad', cancelled: 'idle' };
 const STATUS = { pending: 'waiting', approved: 'approved · to receive', delivered: 'received', rejected: 'declined', cancelled: 'withdrawn' };
+const PRIORITY_PILL = { low: 'idle', medium: 'warn', high: 'bad', critical: 'bad' };
+const PRIORITY_LABEL = { low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' };
 const fmtStamp = (ms) => (ms ? new Date(ms).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
 const what = (r) => `${r.quantity} × ${r.item}`;
 
@@ -24,6 +26,7 @@ function RequestDialog({ me, items, onClose, onDone }) {
   const [itemId, setItemId] = useState(items[0]?.id || '');
   const [quantity, setQuantity] = useState(1);
   const [reason, setReason] = useState('');
+  const [priority, setPriority] = useState('medium');
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const item = items.find((i) => String(i.id) === String(itemId));
@@ -32,7 +35,7 @@ function RequestDialog({ me, items, onClose, onDone }) {
     e.preventDefault();
     setBusy(true); setError(null);
     try {
-      await call('POST', '/api/inventory/requests', { itemId: Number(itemId), quantity: Number(quantity), reason }, me.token);
+      await call('POST', '/api/inventory/requests', { itemId: Number(itemId), quantity: Number(quantity), reason, priority }, me.token);
       onDone('Sent to the inventory in-charge');
     } catch (err) { setError(err.message); setBusy(false); }
   };
@@ -55,6 +58,14 @@ function RequestDialog({ me, items, onClose, onDone }) {
         <label className="field"><span>What is it for? (optional)</span>
           <textarea rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)}
                     placeholder="e.g. Spare propellers for the site test on Friday." />
+        </label>
+        <label className="field"><span>Priority</span>
+          <select value={priority} onChange={(e) => setPriority(e.target.value)}>
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+            <option value="critical">Critical</option>
+          </select>
         </label>
         {error && <div className="inline err">{error}</div>}
         <div className="modal-actions">
@@ -177,9 +188,10 @@ function RequestTable({ requests, showName = true, empty }) {
           <tbody>
             {shown.map((r) => (
               <tr key={r.id}>
-                {showName && <td><span className="who"><Avatar label={r.name} /><span>{r.name}<small>{r.email}</small></span></span></td>}
-                <td><b>{what(r)}</b>{r.reason && <small className="sub reason" title={r.reason}>“{r.reason}”</small>}</td>
-                <td className="mono">{fmtStamp(r.createdAt)}</td>
+                {showName && <td><span className=”who”><Avatar label={r.name} /><span>{r.name}<small>{r.email}</small></span></span></td>}
+                <td><b>{what(r)}</b>{r.reason && <small className=”sub reason” title={r.reason}>”{r.reason}”</small>}</td>
+                <td className=”mono”>{fmtStamp(r.createdAt)}</td>
+                <td><span className={`pill ${PRIORITY_PILL[r.priority] || 'idle'}`}>{PRIORITY_LABEL[r.priority] || r.priority}</span></td>
                 <td><span className={`pill ${PILL[r.status]}`}>{STATUS[r.status]}</span></td>
                 <td>{r.decidedBy || '—'}<small className="sub">{r.decidedAt ? fmtStamp(r.decidedAt) : ''}</small>
                   {r.decisionNote && <small className="sub reason" title={r.decisionNote}>“{r.decisionNote}”</small>}</td>

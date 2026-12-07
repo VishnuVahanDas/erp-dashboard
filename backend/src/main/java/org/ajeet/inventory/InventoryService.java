@@ -34,9 +34,9 @@ public class InventoryService {
     /** pending = units asked for in requests still waiting for a decision. */
     public record Item(long id, String name, String description, int stock, boolean active, int pending) {}
 
-    /** status: pending | approved | rejected | cancelled | delivered. */
+    /** status: pending | approved | rejected | cancelled | delivered. priority: low | medium | high | critical. */
     public record Request(long id, long accountId, String name, String email, long itemId, String item, int quantity,
-                          String reason, String status, String decidedBy, Long decidedAt, String decisionNote,
+                          String reason, String priority, String status, String decidedBy, Long decidedAt, String decisionNote,
                           Long deliveredAt, long createdAt) {}
 
     private final InventoryRepository repo;
@@ -89,12 +89,14 @@ public class InventoryService {
 
     // ------------------------------------------------------- the requester
 
-    public long request(AuthService.Account who, long itemId, int quantity, String reason) {
+    public long request(AuthService.Account who, long itemId, int quantity, String reason, String priority) {
         Boolean active = repo.itemActive(itemId);
         if (active == null) throw new IllegalArgumentException("pick an item");
         if (!active) throw new IllegalArgumentException("this item isn't available any more");
         if (quantity < 1 || quantity > MAX_QUANTITY) throw new IllegalArgumentException("quantity must be between 1 and " + MAX_QUANTITY);
-        return repo.insertRequest(who.id(), itemId, quantity, text(reason, "reason"));
+        if (priority != null && !priority.matches("(low|medium|high|critical)"))
+            throw new IllegalArgumentException("priority must be low, medium, high, or critical");
+        return repo.insertRequest(who.id(), itemId, quantity, text(reason, "reason"), priority);
     }
 
     public void cancel(AuthService.Account who, long id) {

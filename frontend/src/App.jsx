@@ -12,6 +12,8 @@ import { WorkCalendar } from './calendar.jsx';
 import { NotificationBell } from './notify.jsx';
 import { EmployeeInventory, OpsInventory } from './inventory.jsx';
 import { OrgChart } from './orgchart.jsx';
+import { MyExpenses, AccountsExpenses, ReceiveQueue } from './expenses.jsx';
+import { Issues } from './issues.jsx';
 
 const TOKEN_KEY = 'attendance_token';
 const roleKey = (id) => `vyom_role_${id}`;
@@ -328,6 +330,8 @@ function EmployeeView({ me, ctx }) {
              { key: 'mbo', label: 'Objectives', icon: 'chat', count: mboWaiting },
              { key: 'payslips', label: 'Payslips', icon: 'money' },
              { key: 'inventory', label: 'Inventory', icon: 'box' },
+             { key: 'expenses', label: 'Expenses', icon: 'money' },
+             { key: 'issues', label: 'Issues', icon: 'chat' },
              { key: 'org', label: 'Org chart', icon: 'org' },
            ]}
            subtitle={{ home: greeting(), leave: 'Leave tracking', mbo: 'Weekly objectives & conversations', payslips: 'Payroll', inventory: 'Items & assets', org: 'Who reports to whom' }[tab] || 'Personal history'}
@@ -339,6 +343,8 @@ function EmployeeView({ me, ctx }) {
       {tab === 'mbo' && <EmployeeMbo me={me} threads={mbos} reload={loadMbo} />}
       {tab === 'payslips' && <EmployeePayslips me={me} />}
       {tab === 'inventory' && <EmployeeInventory me={me} />}
+      {tab === 'expenses' && <MyExpenses me={me} />}
+      {tab === 'issues' && <Issues me={me} />}
       {tab === 'org' && <OrgChart me={me} />}
 
       {!linked && (tab === 'home' || tab === 'log') && (
@@ -842,6 +848,8 @@ function OpsView({ me, ctx, scope }) {
              { key: 'mbo', label: 'Objectives', icon: 'chat', count: mboWaiting },
              { key: 'payroll', label: 'Payroll', icon: 'money' },
              { key: 'inventory', label: 'Inventory', icon: 'box' },
+             { key: 'expenses', label: 'Expenses', icon: 'money' },
+             { key: 'issues', label: 'Issues', icon: 'chat' },
              { key: 'org', label: 'Org chart', icon: 'org' },
            ]}
            actions={isDirector ? <>
@@ -982,6 +990,8 @@ function OpsView({ me, ctx, scope }) {
       {tab === 'mbo' && <OpsMbo me={me} isDirector={isDirector} threads={mbos} people={people} reload={loadMbo} />}
       {tab === 'payroll' && <OpsPayroll me={me} isDirector={isDirector} people={people} />}
       {tab === 'inventory' && <OpsInventory me={me} isDirector={isDirector} people={people} />}
+      {tab === 'expenses' && (me.roles.includes('accounts') ? <AccountsExpenses me={me} /> : <MyExpenses me={me} />)}
+      {tab === 'issues' && <Issues me={me} />}
       {tab === 'org' && <OrgChart me={me} isDirector={isDirector} />}
 
       {editing && (
