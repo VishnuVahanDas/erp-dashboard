@@ -67,7 +67,7 @@ export function Avatar({ label, accountId = null }) {
       .then(r => r.ok ? r.blob() : null)
       .then(blob => blob ? URL.createObjectURL(blob) : null)
       .then(url => setPhotoUrl(url))
-      .catch(() => setPhotoUrl(null));
+      .catch(() => setPhotoUrl(null)); // 404 or network error: no photo, that's ok
   }, [accountId]);
 
   if (photoUrl) {
