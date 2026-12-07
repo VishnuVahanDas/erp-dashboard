@@ -339,14 +339,17 @@ class PayrollRepository {
         db.sql("UPDATE payroll_runs SET generated_at = now() WHERE month = ?").params(Date.valueOf(ym.atDay(1))).update();
     }
 
-    /** A director's correction kept across regenerations: hours + note. */
-    record Correction(double hours, String note) {}
+    /** What a director entered on a line, kept across regenerations: hours correction + note, bonus, PF, miscellaneous. */
+    record Correction(double hours, String note, double bonus, double pf, double miscellaneous) {
+        static final Correction NONE = new Correction(0.0, "", 0, 0, 0);
+    }
 
     Map<Long, Correction> corrections(YearMonth ym) {
         Map<Long, Correction> out = new HashMap<>();
-        db.sql("SELECT account_id, correction_h, correction_note FROM payroll_lines WHERE month = ?")
+        db.sql("SELECT account_id, correction_h, correction_note, bonus, pf, miscellaneous FROM payroll_lines WHERE month = ?")
                 .params(Date.valueOf(ym.atDay(1)))
-                .query(rs -> { out.put(rs.getLong(1), new Correction(rs.getDouble(2), rs.getString(3))); });
+                .query(rs -> { out.put(rs.getLong(1), new Correction(rs.getDouble(2), rs.getString(3),
+                        rs.getDouble(4), rs.getDouble(5), rs.getDouble(6))); });
         return out;
     }
 
@@ -473,23 +476,26 @@ class PayrollRepository {
 
     void insertLine(YearMonth ym, long accountId, boolean linked, double basic, double hra, double other, double fullGross,
                     PayrollRules.Computed c, Correction corr, String daysJson) {
+        // net with the kept bonus / PF / miscellaneous, the same formula as addDeductions
+        double net = PayrollRules.net(c.gross(), c.cut(), c.otPay(), corr.bonus(), corr.pf(), corr.miscellaneous());
         db.sql("""
                         INSERT INTO payroll_lines (month, account_id, linked, basic, hra, other_allowance, full_gross,
                             gross, working_days, missed_h, correction_h, correction_note, day_rate, hour_rate,
-                            cut, net, days, ot_days, ot_pay)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                            cut, net, days, ot_days, ot_pay, bonus, pf, miscellaneous)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                 .params(Date.valueOf(ym.atDay(1)), accountId, linked, basic, hra, other, fullGross,
                         c.gross(), c.workingDays(), c.missedHours(), corr.hours(), corr.note(), c.dayRate(), c.hourRate(),
-                        c.cut(), c.net(), daysJson, c.otDays(), c.otPay())
+                        c.cut(), net, daysJson, c.otDays(), c.otPay(), corr.bonus(), corr.pf(), corr.miscellaneous())
                 .update();
     }
 
-    /** Director's correction on a line; recomputes cut and net (overtime stays). 0 = no such line. */
+    /** Director's correction on a line; recomputes cut and net (overtime, bonus, PF, misc stay). 0 = no such line. */
     int correct(YearMonth ym, long accountId, double hours, String note) {
         return db.sql("""
                         UPDATE payroll_lines SET correction_h = ?, correction_note = ?,
                             cut = ROUND(hour_rate * GREATEST(0, missed_h + ?::numeric), 2),
-                            net = GREATEST(0, gross - ROUND(hour_rate * GREATEST(0, missed_h + ?::numeric), 2)) + ot_pay
+                            net = GREATEST(0, gross - ROUND(hour_rate * GREATEST(0, missed_h + ?::numeric), 2)
+                                              - pf - miscellaneous) + ot_pay + bonus
                         WHERE month = ? AND account_id = ?""")
                 .params(hours, note, hours, hours, Date.valueOf(ym.atDay(1)), accountId).update();
     }

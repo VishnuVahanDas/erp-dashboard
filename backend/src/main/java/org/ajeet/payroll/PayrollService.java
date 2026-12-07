@@ -298,7 +298,7 @@ public class PayrollService {
             Map<LocalDate, String> fixed = repo.mergeApprovedFixes(e.accountId(), first, last, spans);
             Map<LocalDate, PayrollRules.Leave> leave = repo.approvedLeave(e.accountId(), first, last);
             Map<LocalDate, PayrollRules.Overtime> overtime = repo.approvedOvertime(e.accountId(), first, last);
-            PayrollRepository.Correction corr = corrections.getOrDefault(e.accountId(), new PayrollRepository.Correction(0.0, ""));
+            PayrollRepository.Correction corr = corrections.getOrDefault(e.accountId(), PayrollRepository.Correction.NONE);
             PayrollRules.Computed c = PayrollRules.compute(ym, e.basic() + e.hra() + e.other(), e.effectiveStart(), countUntil,
                     holidays, leave, spans, fixed, overtime, corr.hours());
             repo.insertLine(ym, e.accountId(), e.enroll() != null, e.basic(), e.hra(), e.other(),

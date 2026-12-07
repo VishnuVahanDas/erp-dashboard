@@ -289,6 +289,7 @@ browser from the threads the tab already loads; there is no extra API.
 | GET  | `/api/payroll/runs/{yyyy-MM}/{accountId}/days` | director, the employee, their manager | day-by-day breakdown (finalized months for non-directors) |
 | POST | `/api/payroll/runs/{yyyy-MM}/generate` | director | (re)builds a draft month; corrections are kept |
 | POST | `/api/payroll/runs/{yyyy-MM}/{accountId}/correction` | director | `{hours, note}` ± missed hours, draft only; note required |
+| POST | `/api/payroll/runs/{yyyy-MM}/{accountId}/deductions` | director | `{bonus, pf, miscellaneous}` (each ≥ 0), draft only; recomputes net |
 | GET  | `/api/payroll/runs/{yyyy-MM}/checks` | director | before finalizing: `pending` requests (`{kind: punch\|overtime\|leave, id, accountId, name, from, to, detail}`), `changed` (decisions since the draft was generated, kind → count), `missingPunches` (`{accountId, name, day, punches}`, warning only) and the month's `history` (`{action: finalized\|reopened\|paid, by, note, at}`, newest first) |
 | POST | `/api/payroll/runs/{yyyy-MM}/finalize`, `/paid` | director | draft → finalized (locked) → paid `{paidOn?}`; finalize is refused (400) while `checks` shows anything `pending` or `changed` |
 | POST | `/api/payroll/runs/{yyyy-MM}/reopen` | director | `{reason}` required: finalized → draft; refused for a paid month |
@@ -320,7 +321,12 @@ rounded up to the next half hour. Sundays and holidays are paid. While a month
 is running, only days up to yesterday count. Someone whose first salary row
 starts mid-month is paid from that date. The director can add a ± hours
 correction with a note (forgotten punch, unlinked account) before finalizing;
-a finalized month can't change. Net pay = gross − cut + overtime pay.
+a finalized month can't change. On a draft month the director can also add a
+**bonus**, **PF** and **miscellaneous** deduction per person (Payroll → the
+month → **Deductions**). Net pay = max(0, gross − cut − PF − miscellaneous) +
+overtime pay + bonus (`PayrollRules.net`). Regenerating the month keeps the
+corrections, bonus, PF and miscellaneous already entered. The payslip shows
+them when above 0, and CTC = basic + HRA + other allowance + bonus.
 
 **Finalizing and reopening:** a month can only be finalized once nothing for
 it is waiting: no pending missed-punch fix, overtime claim or leave request

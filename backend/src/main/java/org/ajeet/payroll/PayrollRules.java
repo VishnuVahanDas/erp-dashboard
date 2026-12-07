@@ -23,7 +23,9 @@ import java.util.Map;
  * anything more is rounded up to the next half hour. Cut = hour rate *
  * (missed + director's correction). Approved overtime (quarter days for whole
  * hours past a 9:00 h span, see OvertimeService) adds day rate * overtime days:
- * net = gross - cut + overtime.
+ * net = gross - cut + overtime. A director's bonus, PF and miscellaneous on a
+ * draft line (see {@link #net}) make it max(0, gross - cut - PF - misc) +
+ * overtime + bonus.
  */
 public final class PayrollRules {
 
@@ -100,7 +102,15 @@ public final class PayrollRules {
         double cut = round2(hourRate * Math.max(0, missedHours + correctionHours));
         double otPay = round2(dayRate * otDays);
         return new Computed(workingDays, missedHours, round4(dayRate), round4(hourRate), gross, cut,
-                otDays, otPay, round2(Math.max(0, round2(gross - cut)) + otPay), days);
+                otDays, otPay, net(gross, cut, otPay, 0, 0, 0), days);
+    }
+
+    /**
+     * A line's net pay: gross less the cut, PF and miscellaneous (never below 0), plus overtime and
+     * bonus. PayrollRepository.correct and addDeductions apply the same formula in SQL.
+     */
+    static double net(double gross, double cut, double otPay, double bonus, double pf, double miscellaneous) {
+        return round2(Math.max(0, round2(gross - cut - pf - miscellaneous)) + otPay + bonus);
     }
 
     /** The non-empty notes joined with ", ". */

@@ -135,6 +135,23 @@ class PayrollRulesTest {
         assertEquals("sunday", type(c, 8));
     }
 
+    @Test
+    void netWithoutBonusOrDeductionsIsGrossLessCutPlusOvertime() {
+        assertEquals(30_750, PayrollRules.net(GROSS, 250, 1_000, 0, 0, 0), 1e-9);
+    }
+
+    @Test
+    void bonusIsAddedAndPfAndMiscAreTakenOff() {
+        // 30,000 - 250 cut - 1,800 PF - 200 misc = 27,750; + 1,000 overtime + 5,000 bonus
+        assertEquals(33_750, PayrollRules.net(GROSS, 250, 1_000, 5_000, 1_800, 200), 1e-9);
+    }
+
+    @Test
+    void deductionsNeverTakeNetBelowOvertimeAndBonus() {
+        // cut + PF + misc exceed gross: the pay part stops at 0, overtime and bonus are still paid
+        assertEquals(1_500, PayrollRules.net(GROSS, 29_000, 1_000, 500, 1_500, 200), 1e-9);
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private static LocalDate day(int d) { return NOV.atDay(d); }
