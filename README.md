@@ -31,7 +31,8 @@ web-dashboard/
 │       ├── overtime/Overtime{Controller,Service,Repository}.java  overtime claims and approvals (quarter-day tiers)
 │       ├── inventory/Inventory{Controller,Service,Repository}.java  items, stock, item requests, in-charges
 │       ├── expense/Expense{Controller,Service,Repository}.java  expense claims, receipts, accountants, receiver
-│       └── issue/Issue{Controller,Service,Repository}.java  issues / complaints and their status history
+│       ├── issue/Issue{Controller,Service,Repository}.java  issues / complaints and their status history
+│       └── photo/Photo{Controller,Service,Repository}.java  employee profile photos (100 KB max per person)
 ├── tools/parity/        API snapshot + diff (see Testing)
 └── frontend/            React 19 + Vite 6 (Node 22, see .nvmrc)
 ```
@@ -168,10 +169,21 @@ team size, never email or PAN. A director without the Employee role (director
 only) shows no "No employee ID" / "No designation" placeholders (a designation
 set for them still shows).
 
+### Photos
+
+Employees can upload a profile photo (optional) on **My dashboard**. The photo
+replaces initials everywhere it appears (org chart, People, leave and expense
+queues, etc). Any signed-in user can view a colleague's photo. Upload is **100 KB
+max** per person; directors can remove any photo; employees can remove their own.
+Photos are stored in the database and cached by the browser for 24 hours.
+
 | Method | Path | Who | Body / result |
 | ------ | ---- | --- | ------------- |
 | POST | `/api/auth/login` | anyone | `{email, password}` → account + `roles` + `token` |
 | POST | `/api/auth/password` | signed in | `{current, next}` |
+| GET  | `/api/photos/{accountId}` | signed in | binary image data (or 404 if no photo); jpeg, cached 24 h |
+| POST | `/api/photos` | signed in | multipart: `photo` field, under 100 KB; uploads for the current user |
+| DELETE | `/api/photos/{accountId}` | account owner, director | remove a photo |
 | GET  | `/api/attendance/my` | employee | own punches, plus approved fixes as entries with `addedBy` (the approver) |
 | GET  | `/api/attendance/team[?range=today]` | manager | reportees' punches (+ approved fixes, as above) |
 | GET  | `/api/notifications?as=employee\|manager\|director` | signed in (a role you hold) | items waiting on you in that role: `{kind, id, title, detail, tab, at}` |
