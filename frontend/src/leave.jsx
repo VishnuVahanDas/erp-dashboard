@@ -395,7 +395,7 @@ function LeaveTable({ requests, showName, actions, empty }) {
           {requests.map((r) => (
             <tr key={r.id}>
               {showName && (
-                <td><div className="who"><Avatar label={r.name} /><span>{r.name}<small>{r.email}</small></span></div></td>
+                <td><div className="who"><Avatar label={r.name} accountId={r.accountId} /><span>{r.name}<small>{r.email}</small></span></div></td>
               )}
               <td>
                 <div className="leave-what">

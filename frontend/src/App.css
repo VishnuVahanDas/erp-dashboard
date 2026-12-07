@@ -307,6 +307,11 @@ button, input, select { font: inherit; color: inherit; }
   border: 1px solid hsl(var(--hue) 70% 60% / 0.35);
 }
 
+.avatar-photo {
+  object-fit: cover;
+  display: block;
+}
+
 /* ---------------------------------------------------------------- panels */
 .panel {
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);

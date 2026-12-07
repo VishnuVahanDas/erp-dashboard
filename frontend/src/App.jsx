@@ -14,6 +14,7 @@ import { EmployeeInventory, OpsInventory } from './inventory.jsx';
 import { OrgChart } from './orgchart.jsx';
 import { ExpensesTab } from './expenses.jsx';
 import { Issues } from './issues.jsx';
+import { PhotoUpload } from './profile.jsx';
 
 const TOKEN_KEY = 'attendance_token';
 const roleKey = (id) => `vyom_role_${id}`;
@@ -340,6 +341,7 @@ function EmployeeView({ me, ctx }) {
       <Toasts error={error} onClose={() => setError(null)} />
 
       {tab === 'home' && <LeaveBalance me={me} />}
+      {tab === 'home' && <PhotoUpload me={me} onUpload={() => window.location.reload()} />}
       {tab === 'leave' && <EmployeeLeave me={me} />}
       {tab === 'mbo' && <EmployeeMbo me={me} threads={mbos} reload={loadMbo} />}
       {tab === 'payslips' && <EmployeePayslips me={me} />}

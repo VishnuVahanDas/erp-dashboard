@@ -58,7 +58,22 @@ export function Icon({ name, size = 18 }) {
   );
 }
 
-export function Avatar({ label }) {
+export function Avatar({ label, accountId = null }) {
+  const [photoUrl, setPhotoUrl] = useState(null);
+
+  useEffect(() => {
+    if (!accountId) return;
+    fetch(`/api/photos/${accountId}`)
+      .then(r => r.ok ? r.blob() : null)
+      .then(blob => blob ? URL.createObjectURL(blob) : null)
+      .then(url => setPhotoUrl(url))
+      .catch(() => setPhotoUrl(null));
+  }, [accountId]);
+
+  if (photoUrl) {
+    return <img className="avatar avatar-photo" src={photoUrl} alt={label} />;
+  }
+
   const text = (label || '?').replace(/@.*/, '');
   const parts = text.split(/[\s._-]+/).filter(Boolean);
   const ini = ((parts[0]?.[0] || '?') + (parts[1]?.[0] || '')).toUpperCase();

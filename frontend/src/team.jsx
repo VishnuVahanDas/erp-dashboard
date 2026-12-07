@@ -57,7 +57,7 @@ function MembersTable({ members, leaves, onOpen, showManagers }) {
         <tbody>
           {members.map(({ person: p, projects, others }) => (
             <tr key={p.id} className="mbo-row" onClick={() => onOpen(p)}>
-              <td><div className="who"><Avatar label={p.name || p.email} /><span>{p.name || p.email}<small>{p.employeeCode ? `ID ${p.employeeCode}` : 'no employee ID'}{projects?.length ? ` · ${projects.join(', ')}` : ''}</small></span></div></td>
+              <td><div className="who"><Avatar label={p.name || p.email} accountId={p.id} /><span>{p.name || p.email}<small>{p.employeeCode ? `ID ${p.employeeCode}` : 'no employee ID'}{projects?.length ? ` · ${projects.join(', ')}` : ''}</small></span></div></td>
               <td className="dim">{(p.roles || []).filter((r) => r !== 'employee').join(', ') || 'employee'}</td>
               {showManagers && <td className="dim">{others?.length ? others.join(', ') : '—'}</td>}
               <td className="mono">{p.enrollNumber != null ? `#${p.enrollNumber}` : <span className="pay-flag">not linked</span>}</td>
@@ -98,7 +98,7 @@ export function TeamsView({ people, leaves, onOpenPerson }) {
             <small className="dim">People nobody has been set to manage (directors don’t need a manager).</small></div></div>
         ) : (
           <div className="team-head mbo-row" onClick={() => t?.manager && onOpenPerson(t.manager)} title="Open the manager's details">
-            <Avatar label={t?.managerName} />
+            <Avatar label={t?.managerName} accountId={t?.manager?.id} />
             <div><span className="eyebrow">Team of</span><h3>{t?.managerName}</h3>
               <small className="dim">{t?.manager?.employeeCode ? `ID ${t.manager.employeeCode}` : ''}{t?.manager?.reportsTo?.length ? ` · reports to ${t.manager.reportsTo.map((l) => l.managerName).join(', ')}` : ''}</small></div>
           </div>
@@ -123,9 +123,9 @@ export function TeamsView({ people, leaves, onOpenPerson }) {
           const managers = t.members.filter((m) => (m.person.roles || []).includes('manager')).length;
           return (
             <button key={t.managerId} className="team-card" onClick={() => setOpen(t.managerId)}>
-              <div className="who"><Avatar label={t.managerName} /><span><b>{t.managerName}</b><small>manager</small></span></div>
+              <div className="who"><Avatar label={t.managerName} accountId={t.managerId} /><span><b>{t.managerName}</b><small>manager</small></span></div>
               <div className="team-count"><b>{t.members.length}</b><span>member{t.members.length === 1 ? '' : 's'}</span></div>
-              <div className="team-faces">{t.members.slice(0, 6).map((m) => <Avatar key={m.person.id} label={m.person.name || m.person.email} />)}
+              <div className="team-faces">{t.members.slice(0, 6).map((m) => <Avatar key={m.person.id} label={m.person.name || m.person.email} accountId={m.person.id} />)}
                 {t.members.length > 6 && <em>+{t.members.length - 6}</em>}</div>
               <small className="dim">{managers ? `${managers} manager(s) inside · ` : ''}{leaveToday ? `${leaveToday} on leave today` : 'nobody on leave today'}</small>
             </button>
@@ -257,7 +257,7 @@ export function PersonDialog({ me, person, leaves, balanceOf, mbos, onLeaveChang
     {/* while the quota dialog is open, Escape / backdrop close only that one */}
     <Modal title={person.name || person.email} eyebrow="Person" onClose={quotaOpen ? () => {} : onClose}>
       <div className="person-top">
-        <Avatar label={person.name || person.email} />
+        <Avatar label={person.name || person.email} accountId={person.id} />
         <div>
           <b>{person.designation ? `${person.designation} · ` : ''}{person.employeeCode ? `Employee ID ${person.employeeCode}` : 'No employee ID'}{person.pan ? ` · PAN ${person.pan}` : ''}</b>
           <small>
