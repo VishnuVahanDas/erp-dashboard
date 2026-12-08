@@ -330,7 +330,7 @@ browser from the threads the tab already loads; there is no extra API.
 | GET  | `/api/payroll/runs/{yyyy-MM}/{accountId}/days` | director, the employee, their manager | day-by-day breakdown (finalized months for non-directors) |
 | POST | `/api/payroll/runs/{yyyy-MM}/generate` | director | (re)builds a draft month; corrections are kept |
 | POST | `/api/payroll/runs/{yyyy-MM}/{accountId}/correction` | director | `{hours, note}` ± missed hours, draft only; note required |
-| GET  | `/api/payroll/runs/{yyyy-MM}/checks` | director | before finalizing: `pending` requests (`{kind: punch\|overtime\|leave, id, accountId, name, from, to, detail}`), `changed` (decisions since the draft was generated, kind → count), `missingPunches` (`{accountId, name, day, punches}`, warning only) and the month's `history` (`{action: finalized\|reopened\|paid, by, note, at}`, newest first) |
+| GET  | `/api/payroll/runs/{yyyy-MM}/checks` | director | before finalizing: `pending` requests (`{kind: punch\|overtime\|onduty\|leave, id, accountId, name, from, to, detail}`), `changed` (decisions since the draft was generated, kind → count), `missingPunches` (`{accountId, name, day, punches}`, warning only) and the month's `history` (`{action: finalized\|reopened\|paid, by, note, at}`, newest first) |
 | POST | `/api/payroll/runs/{yyyy-MM}/finalize`, `/paid` | director | draft → finalized (locked) → paid `{paidOn?}`; finalize is refused (400) while `checks` shows anything `pending` or `changed` |
 | POST | `/api/payroll/runs/{yyyy-MM}/reopen` | director | `{reason}` required: finalized → draft; refused for a paid month |
 | GET  | `/api/payroll/my` | signed in | own finalized/paid payslips |
