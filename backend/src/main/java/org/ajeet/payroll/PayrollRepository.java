@@ -1,6 +1,7 @@
 package org.ajeet.payroll;
 
 import org.springframework.context.annotation.DependsOn;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -471,7 +472,9 @@ class PayrollRepository {
                         SELECT from_date, to_date, half_day, hours, category FROM leave_requests
                         WHERE account_id = ? AND status = 'approved' AND from_date <= ? AND to_date >= ?""")
                 .params(accountId, Date.valueOf(last), Date.valueOf(first))
-                .query(rs -> {
+                // The cast is for Eclipse's compiler (VS Code Java): it calls this lambda, with a switch
+                // expression inside, ambiguous with ResultSetExtractor and writes classes that fail at run time.
+                .query((RowCallbackHandler) rs -> {
                     String half = rs.getString(3), cat = rs.getString(5);
                     double hours = rs.getDouble(4);
                     String label = cat.substring(0, 1).toUpperCase() + cat.substring(1) + " leave";

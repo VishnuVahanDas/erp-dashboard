@@ -203,6 +203,12 @@ Before committing:
 - `cd frontend && npm run build` must succeed.
 - No local JDK 25 / Node? `docker compose build backend web` runs the same
   Maven and Vite builds inside the images.
+- VS Code's Java extension compiles with Eclipse's compiler into
+  `backend/target/classes`. Where it disagrees with javac, it writes a class that
+  throws "Unresolved compilation problem" at run time, and a local jar packaged
+  without `clean` can ship it. So keep the IDE free of Java errors (an explicit
+  cast settles an ambiguous `query(rs -> ...)`) and run a local jar only after
+  `./mvnw clean package`. The Docker build ignores `target/`, so it isn't affected.
 - For behaviour changes, run the app and check the affected flow for each role
   it touches (director / manager / employee).
 - Backend refactors that must not change the API (such as the Spring Boot move):
