@@ -296,6 +296,7 @@ public class PayrollService {
         for (PayrollRepository.Employee e : repo.employeesWithSalary(last)) {
             Map<LocalDate, LocalDateTime[]> spans = e.enroll() == null ? new HashMap<>() : repo.punchSpans(e.enroll(), first, last);
             Map<LocalDate, String> fixed = repo.mergeApprovedFixes(e.accountId(), first, last, spans);
+            repo.mergeApprovedOnDuty(e.accountId(), first, last, spans, fixed);
             Map<LocalDate, PayrollRules.Leave> leave = repo.approvedLeave(e.accountId(), first, last);
             Map<LocalDate, PayrollRules.Overtime> overtime = repo.approvedOvertime(e.accountId(), first, last);
             PayrollRepository.Correction corr = corrections.getOrDefault(e.accountId(), new PayrollRepository.Correction(0.0, ""));
@@ -327,11 +328,11 @@ public class PayrollService {
     }
 
     /**
-     * Locks the month. Refused while a missed-punch fix, overtime claim or leave request of
-     * someone in the run still waits for a decision, or when one was decided after the draft was
-     * generated (regenerate first, so the numbers include it). Days with a missing punch are only
-     * a warning, shown in checks. Punch fix, overtime and leave writes hold this month's lock
-     * shared, so none can slip in between these checks and the update.
+     * Locks the month. Refused while a missed-punch fix, overtime claim, on-duty request or leave
+     * request of someone in the run still waits for a decision, or when one was decided after the
+     * draft was generated (regenerate first, so the numbers include it). Days with a missing punch
+     * are only a warning, shown in checks. Punch fix, overtime, on-duty and leave writes hold this
+     * month's lock shared, so none can slip in between these checks and the update.
      */
     @Transactional(rollbackFor = Exception.class)
     public void finalizeRun(AuthService.Account who, YearMonth ym) {
@@ -382,6 +383,7 @@ public class PayrollService {
     private static final Map<String, String[]> KIND_WORDS = Map.of(
             "punch", new String[]{"missed-punch fix", "missed-punch fixes"},
             "overtime", new String[]{"overtime claim", "overtime claims"},
+            "onduty", new String[]{"on-duty request", "on-duty requests"},
             "leave", new String[]{"leave request", "leave requests"},
             "salary", new String[]{"salary", "salaries"});
 

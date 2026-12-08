@@ -135,7 +135,42 @@ class PayrollRulesTest {
         assertEquals("sunday", type(c, 8));
     }
 
+    // ------------------------------------------------------------- widening a span
+
+    @Test
+    void anInAndOutFromOutsideTheDeviceFillsAnEmptyDay() {
+        LocalDateTime[] s = PayrollRules.widen(null, span(3, "09:00", "18:00")[0], span(3, "09:00", "18:00")[1]);
+        assertEquals("09:00-18:00", hm(s));
+    }
+
+    @Test
+    void wideningKeepsTheEarliestInAndTheLatestOut() {
+        // office from 09:15, then on duty at a site 13:00-18:00: the day runs 09:15-18:00
+        LocalDateTime[] office = span(3, "09:15", "09:15"), site = span(3, "13:00", "18:00");
+        assertEquals("09:15-18:00", hm(PayrollRules.widen(office, site[0], site[1])));
+        // a fix inside the device span changes nothing
+        LocalDateTime[] inside = span(3, "10:00", "12:00");
+        assertEquals("09:00-17:35", hm(PayrollRules.widen(span(3, "09:00", "17:35"), inside[0], inside[1])));
+    }
+
+    @Test
+    void aDayWidenedByOnDutyCountsAsAFullDay() {
+        // 3 Nov: one device punch at 09:15, on duty 13:00-18:00 - no cut that day
+        Map<LocalDate, LocalDateTime[]> spans = fullSpans(NOV.atDay(1));
+        LocalDateTime[] site = span(3, "13:00", "18:00");
+        spans.put(day(3), PayrollRules.widen(span(3, "09:15", "09:15"), site[0], site[1]));
+        PayrollRules.Computed c = PayrollRules.compute(NOV, GROSS, LocalDate.of(2026, 10, 1), NOV.atEndOfMonth(),
+                Map.of(), Map.of(), spans, Map.of(day(3), "on duty at Site A 13:00-18:00"), Map.of(), 0);
+        assertEquals(0, dayOf(c, 3).missedMin());
+        assertEquals("work", type(c, 3));
+        assertEquals(GROSS, c.net(), 1e-9);
+    }
+
     // ------------------------------------------------------------------ helpers
+
+    private static String hm(LocalDateTime[] s) {
+        return s[0].toLocalTime() + "-" + s[1].toLocalTime();
+    }
 
     private static LocalDate day(int d) { return NOV.atDay(d); }
 

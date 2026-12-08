@@ -8,6 +8,7 @@ import org.ajeet.inventory.InventoryService;
 import org.ajeet.issue.IssueService;
 import org.ajeet.leave.LeaveService;
 import org.ajeet.mbo.MboService;
+import org.ajeet.onduty.OnDutyService;
 import org.ajeet.overtime.OvertimeService;
 import org.ajeet.payroll.PayrollService;
 import org.ajeet.web.CurrentAccount;
@@ -42,10 +43,11 @@ class NotificationController {
     private final InventoryService inventory;
     private final ExpenseService expenses;
     private final IssueService issues;
+    private final OnDutyService onDuty;
 
     NotificationController(AuthService auth, LeaveService leave, MboService mbo, PayrollService payroll,
                            PunchFixService punchFixes, OvertimeService overtime, InventoryService inventory,
-                           ExpenseService expenses, IssueService issues) {
+                           ExpenseService expenses, IssueService issues, OnDutyService onDuty) {
         this.auth = auth;
         this.leave = leave;
         this.mbo = mbo;
@@ -55,6 +57,7 @@ class NotificationController {
         this.inventory = inventory;
         this.expenses = expenses;
         this.issues = issues;
+        this.onDuty = onDuty;
     }
 
     /** One bell item. {@code as} is set only when the item belongs to another role than the one asked. */
@@ -75,7 +78,8 @@ class NotificationController {
     /**
      * Items waiting on this account, newest first. As a director: everything
      * they can decide; as a manager: their reportees'; as an employee: MBOs on
-     * their turn plus their own requests decided in the last 7 days and items
+     * their turn plus their own requests (leave, punch fix, on duty, overtime)
+     * decided in the last 7 days and items
      * approved for them to confirm, expenses paid to them and their decided
      * claims. In every role an accountant gets claims to pay, anyone gets
      * unresolved issues assigned to them, and an inventory in-charge gets pending
@@ -101,6 +105,13 @@ class NotificationController {
                             f.day() + " · by " + f.decidedBy()
                                     + (f.decisionNote() == null || f.decisionNote().isBlank() ? "" : " - \"" + f.decisionNote() + "\""),
                             "log", f.decidedAt()));
+            for (OnDutyService.OnDuty r : onDuty.mine(me))
+                if (r.decidedAt() != null && r.decidedAt() > weekAgo && !r.status().equals("cancelled"))
+                    out.add(item("onduty-decided", r.id(),
+                            "On-duty request " + (r.status().equals("rejected") ? "declined" : r.status()),
+                            range(r.from(), r.to()) + " · " + r.place() + " · by " + r.decidedBy()
+                                    + (r.note() == null || r.note().isBlank() ? "" : " - \"" + r.note() + "\""),
+                            "onduty", r.decidedAt()));
             for (OvertimeService.Claim c : overtime.mine(me))
                 if (c.selfRequested() && c.decidedAt() != null && c.decidedAt() > weekAgo && !c.status().equals("cancelled"))
                     out.add(item("overtime-decided", c.id(),
@@ -147,6 +158,10 @@ class NotificationController {
             for (PunchFixService.PunchFix f : director ? punchFixes.all() : punchFixes.forTeam(me))
                 if (f.status().equals("pending") && inScope.test(f.accountId()))
                     out.add(item("fix", f.id(), "Punch fix · " + f.name(), f.day() + " · " + f.in() + "-" + f.out(), "today", f.createdAt()));
+            for (OnDutyService.OnDuty r : director ? onDuty.all() : onDuty.forTeam(me))
+                if (r.status().equals("pending") && inScope.test(r.accountId()))
+                    out.add(item("onduty", r.id(), "On-duty request · " + r.name(),
+                            range(r.from(), r.to()) + " · " + r.place(), "onduty", r.appliedAt()));
             for (OvertimeService.Claim c : director ? overtime.all() : overtime.forTeam(me))
                 if (c.status().equals("pending") && inScope.test(c.accountId()))
                     out.add(item("overtime", c.id(), "Overtime claim · " + c.name(),
@@ -197,6 +212,10 @@ class NotificationController {
         }
         out.sort(Comparator.comparingLong(Item::at).reversed());
         return out;
+    }
+
+    private static String range(String from, String to) {
+        return from.equals(to) ? from : from + " to " + to;
     }
 
     private static String days(double d) {

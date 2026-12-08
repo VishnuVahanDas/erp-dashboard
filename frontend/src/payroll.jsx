@@ -207,7 +207,7 @@ function ReopenDialog({ me, month, onClose, onDone }) {
     <Modal title="Reopen month" eyebrow={monthLabel(month)} onClose={onClose}>
       <form className="person-form" onSubmit={submit}>
         <p className="muted">The month goes back to <b>draft</b>. Employees and managers stop seeing its payslips until you
-          finalize it again, and missed-punch fixes, overtime and leave for the month can be decided again.
+          finalize it again, and missed-punch fixes, overtime, on-duty requests and leave for the month can be decided again.
           Regenerate after making changes, then finalize.</p>
         <label className="field"><span>Why is it reopened?</span>
           <textarea rows={3} maxLength={500} required value={reason} onChange={(e) => setReason(e.target.value)} autoFocus
@@ -227,9 +227,10 @@ function ReopenDialog({ me, month, onClose, onDone }) {
 const PENDING_KIND = {
   punch: ['Missed punch', 'Dashboard'],
   overtime: ['Overtime', 'Payroll → Overtime'],
+  onduty: ['On duty', 'On duty'],
   leave: ['Leave', 'Leave requests'],
 };
-const CHANGED_KIND = { punch: 'missed-punch fix', overtime: 'overtime', leave: 'leave', salary: 'salary' };
+const CHANGED_KIND = { punch: 'missed-punch fix', overtime: 'overtime', onduty: 'on-duty', leave: 'leave', salary: 'salary' };
 const EVENT_LABEL = { finalized: 'Finalized', reopened: 'Reopened', paid: 'Marked paid' };
 const dayRange = (a, b) => (a === b ? fmtDay(a) : `${fmtDay(a)} – ${fmtDay(b)}`);
 

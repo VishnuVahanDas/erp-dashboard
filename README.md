@@ -22,6 +22,7 @@ web-dashboard/
 │       ├── orgchart/OrgChart{Controller,Service,Repository}.java  the org chart (read-only, everyone)
 │       ├── attendance/Attendance{Controller,Service,Repository}.java  punches + device users, read side
 │       ├── attendance/PunchFix{Controller,Service,Repository}.java  missed-punch requests and approved fixes
+│       ├── onduty/OnDuty{Controller,Service,Repository}.java  on-duty (field work) requests and approvals
 │       ├── sync/SyncController.java        Spring controller: /status, device sync
 │       ├── sync/SyncRepository.java        "Sync device" queue + agent heartbeat
 │       ├── leave/Leave{Controller,Service,Repository}.java  leave requests, approvals, company + personal yearly quotas (LTS)
@@ -184,8 +185,8 @@ Photos are stored in the database and cached by the browser for 24 hours.
 | GET  | `/api/photos/{accountId}` | signed in | binary image data (or 404 if no photo); jpeg, cached 24 h |
 | POST | `/api/photos` | signed in | multipart: `photo` field, under 150 KB; uploads for the current user |
 | DELETE | `/api/photos/{accountId}` | account owner, director | remove a photo |
-| GET  | `/api/attendance/my` | employee | own punches, plus approved fixes as entries with `addedBy` (the approver) |
-| GET  | `/api/attendance/team[?range=today]` | manager | reportees' punches (+ approved fixes, as above) |
+| GET  | `/api/attendance/my` | employee | own punches, plus approved fixes and on-duty days (past days; `verifyLabel` "On duty · place") as entries with `addedBy` (the approver) |
+| GET  | `/api/attendance/team[?range=today]` | manager | reportees' punches (+ approved fixes and on-duty days, as above; not for `today`) |
 | GET  | `/api/notifications?as=employee\|manager\|director` | signed in (a role you hold) | items waiting on you in that role: `{kind, id, title, detail, tab, at}` |
 | GET  | `/api/punch-fixes/my` | signed in | own missed-punch requests |
 | GET  | `/api/punch-fixes/missing` | signed in | own past days (last 31, month not locked) with an odd number of punches and no fix asked for: `{day, punches: [HH:mm]}` |
@@ -193,8 +194,14 @@ Photos are stored in the database and cached by the browser for 24 hours.
 | POST | `/api/punch-fixes/{id}/cancel` | owner | while pending |
 | GET  | `/api/punch-fixes/team` | manager (reportees), director (all) | requests to decide |
 | POST | `/api/punch-fixes/{id}/approve`, `/reject` | director, the person's manager (never own) | `{note}`: optional to approve (a comment), required to reject; shown to the employee |
-| GET  | `/api/attendance/person/{accountId}?month=YYYY-MM` | director (anyone), manager (reportees) | one person's punches that month (+ approved fixes) + `linked`; for the People details |
-| GET  | `/api/attendance/today`, `/all` | director | everyone's punches (`/all` + approved fixes) |
+| GET  | `/api/on-duty/my` | signed in | own on-duty requests: `{id, from, to, start, end, days, place, purpose, status, decidedBy, note, ...}` |
+| POST | `/api/on-duty` | signed in | `{from, to, start: HH:mm, end: HH:mm, place, purpose}` — at most 31 days with at least one working day, no overlap with your own pending / approved requests, no date in a finalized/paid payroll month |
+| POST | `/api/on-duty/{id}/approve`, `/reject` | director, the person's manager (never own) | `{note}`: optional to approve, required to reject; first decision wins; approve refused in a finalized/paid payroll month |
+| POST | `/api/on-duty/{id}/cancel` | owner, the person's manager, director | owner: pending, or approved and not started; an approved request in a finalized/paid payroll month can't be cancelled |
+| GET  | `/api/on-duty/team` | manager | reportees' requests (never your own) |
+| GET  | `/api/on-duty/all` | director | everyone's requests |
+| GET  | `/api/attendance/person/{accountId}?month=YYYY-MM` | director (anyone), manager (reportees) | one person's punches that month (+ approved fixes and on-duty days) + `linked`; for the People details |
+| GET  | `/api/attendance/today`, `/all` | director | everyone's punches (`/all` + approved fixes and on-duty days) |
 | GET  | `/api/team` | manager | reportees (one row per project line) |
 | GET  | `/api/people` | director | everyone + roles + `reportsTo` + `employeeCode` + `pan` + `designation` |
 | GET  | `/api/people/options` | director, manager | pickable managers + unlinked device users |
@@ -226,6 +233,25 @@ personal / 6 sick. Leave touching a month whose payroll is finalized or paid
 can't be applied for, approved, or cancelled once approved (the payslip is
 already fixed); rejecting or withdrawing a pending request still works. A
 director reopens the month first (see Payroll).
+
+**On duty (field work):** for work outside the office (a site, a client,
+another city), where there is no device to punch. The employee asks from the
+**On duty** tab, before going or after coming back: dates (up to 31 days), the
+hours each day (full day 09:00–18:00, morning, afternoon or other times), where
+and what the work was. Their reporting manager or a director approves it, or
+declines it with a reason, in **On duty** on their dashboard (the tab shows the
+waiting count); nobody decides their own and the first decision wins. An
+approved request counts like a punch in at its start and a punch out at its end
+on each working day of the range (Sundays and company holidays are skipped):
+payroll widens the day's span with it, exactly as for a missed-punch fix, so
+office in the morning plus a site in the afternoon still makes a full day. The
+punch history views show those entries as "On duty · place" (past days only),
+My calendar marks the days **OD**, the dashboard lists who is **on duty today**,
+and the "you didn't punch properly" reminder and payroll's missing-punch warning
+skip days covered by a pending or approved request. It uses no leave and isn't
+overtime (a manager can still grant overtime for a long day in the field). One
+open request per person per day. Like leave, it can't be sent, approved or
+cancelled once approved in a month whose payroll is finalized or paid.
 
 **Personal quotas:** quotas differ per person. A director (anyone) or the
 person's manager (their reportees) sets that person's own days per category
@@ -338,8 +364,8 @@ correction with a note (forgotten punch, unlinked account) before finalizing;
 a finalized month can't change. Net pay = gross − cut + overtime pay.
 
 **Finalizing and reopening:** a month can only be finalized once nothing for
-it is waiting: no pending missed-punch fix, overtime claim or leave request
-(for people in that month's run). A fix, claim or leave decided after the draft
+it is waiting: no pending missed-punch fix, overtime claim, on-duty request or
+leave request (for people in that month's run). A fix, claim, on-duty request or leave decided after the draft
 was generated (or a salary approved since) also blocks it until the director
 regenerates, so the locked numbers include it. Days with a **missing punch**
 (an odd number of device punches, no fix asked for) are only a warning: the
@@ -350,11 +376,12 @@ it's finalized again, and requests for the month can be decided again. A
 **paid** month can't be reopened (the money is out); correct it in the next
 month. Finalize, reopen and paid are kept, with who and when, in
 `payroll_run_events` (append-only), shown as the month's **History**. Punch
-fix, overtime and leave writes take the month's payroll lock shared, so
+fix, overtime, on-duty and leave writes take the month's payroll lock shared, so
 nothing slips in while a month is being finalized.
 
 **Overtime:** counted past the 9 h office day (first to last punch, 1 h lunch
-included, widened by an approved missed-punch fix), in whole hours rounded
+included, widened by an approved missed-punch fix; on-duty time doesn't count,
+a manager grants overtime for a long day in the field), in whole hours rounded
 down, one quarter day per 2-hour band. 8:30 h is a full day with no cut; between
 8:30 and 10:00 nothing is cut or paid.
 
@@ -390,8 +417,9 @@ reason. Managers open Payroll on **My team**: every reportee with their payroll
 status, **Add reportee to payroll** / **Set salary** / **Change**, and the
 requests waiting for them. Directors still see and decide everything. Each line stores its day-by-day breakdown as
 generated, so a payslip doesn't change if punches are re-synced later. An approved missed-punch
-fix widens that day's span (earliest in, latest out of device punches and the
-fix) and is noted in the breakdown; pending or rejected fixes are ignored.
+fix or on-duty request widens that day's span (earliest in, latest out of device
+punches, the fix and the field work) and is noted in the breakdown; pending or
+rejected ones are ignored.
 Employees see finalized months in a **Payslips** tab; **Download PDF** prints
 the payslip as one A4 page on the company letterhead (logo, address, phone,
 email; net pay also in words) through the browser's "Save as PDF", named
@@ -401,9 +429,9 @@ Directors can export a month as CSV for the bank or accountant.
 
 **Notifications:** the bell in the header lists what's waiting on you in the
 role you're viewing as — as a director or manager: pending leave, punch fixes,
-payroll recommendations / proposals and MBOs on your turn, for the people you
+on-duty requests, payroll recommendations / proposals and MBOs on your turn, for the people you
 can decide for; as an employee: MBOs on your turn and your own leave / punch
-fixes decided in the last week, and items approved for them to confirm (or
+fixes / on-duty requests decided in the last week, and items approved for them to confirm (or
 declined in the last week). An inventory in-charge also gets pending item
 requests in every role. In every role it also lists your own days with
 a missing punch ("You didn't punch properly"); clicking one opens your
@@ -546,7 +574,8 @@ can start first. If you change one, change the other repo too.
 | `leave_requests`, `leave_quotas`, `leave_person_quotas` | dashboard | dashboard |
 | `mbo_threads`, `mbo_entries` | dashboard | dashboard |
 | `punch_fixes` — approved missed-punch fixes (never written to `punches`) | dashboard | dashboard |
-| `payroll_salaries`, `payroll_recommendations`, `payroll_holidays`, `payroll_runs`, `payroll_lines`, `payroll_run_events` (reads `punches`, `leave_requests`, `punch_fixes`, `overtime_claims`) | dashboard | dashboard |
+| `on_duty_requests` — field work outside the office (never written to `punches`) | dashboard | dashboard |
+| `payroll_salaries`, `payroll_recommendations`, `payroll_holidays`, `payroll_runs`, `payroll_lines`, `payroll_run_events` (reads `punches`, `leave_requests`, `punch_fixes`, `on_duty_requests`, `overtime_claims`) | dashboard | dashboard |
 | `overtime_claims` — overtime claims and approvals (reads `punches`, `punch_fixes`) | dashboard | dashboard |
 | `inventory_incharges`, `inventory_items`, `inventory_requests` — items, stock and item requests | dashboard | dashboard |
 | `expense_accountants`, `expense_requests`, `expense_attachments` — expense claims, receipts and who pays them | dashboard | dashboard |

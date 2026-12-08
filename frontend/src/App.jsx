@@ -8,6 +8,7 @@ import { EmployeeMbo, OpsMbo, myTurn } from './mbo.jsx';
 import { EmployeePayslips, OpsPayroll } from './payroll.jsx';
 import { PersonDialog, TeamsView } from './team.jsx';
 import { MyPunchFixes, PunchFixQueue } from './punchfix.jsx';
+import { MyOnDuty, OnDutyToday, OpsOnDuty, pendingOnDuty } from './onduty.jsx';
 import { WorkCalendar } from './calendar.jsx';
 import { NotificationBell } from './notify.jsx';
 import { EmployeeInventory, OpsInventory } from './inventory.jsx';
@@ -143,8 +144,9 @@ function AgentChip({ agent }) {
   );
 }
 
-/** How a punch was recorded; an approved missed-punch fix says who added it. */
+/** How a punch was recorded; an approved missed-punch fix says who added it, an on-duty day where it was. */
 function ModeTag({ label, addedBy }) {
+  if (addedBy && label?.startsWith('On duty')) return <span className="mode-tag duty" title={`Field work, approved by ${addedBy}`}>{label}</span>;
   if (addedBy) return <span className="mode-tag manual" title="Not from the device: an approved missed-punch request">Added by {addedBy} on request</span>;
   const k = (label || '').toLowerCase();
   const cls = k.includes('face') ? 'face' : k.includes('card') ? 'card' : k.includes('finger') ? 'finger' : 'other';
@@ -330,6 +332,7 @@ function EmployeeView({ me, ctx }) {
              { key: 'home', label: 'My dashboard', icon: 'radar' },
              { key: 'log', label: 'Punch history', icon: 'log' },
              { key: 'leave', label: 'Leave', icon: 'calendar' },
+             { key: 'onduty', label: 'On duty', icon: 'pin' },
              { key: 'mbo', label: 'Objectives', icon: 'chat', count: mboWaiting },
              { key: 'payslips', label: 'Payslips', icon: 'money' },
              { key: 'inventory', label: 'Inventory', icon: 'box' },
@@ -337,12 +340,13 @@ function EmployeeView({ me, ctx }) {
              { key: 'issues', label: 'Issues', icon: 'chat' },
              { key: 'org', label: 'Org chart', icon: 'org' },
            ]}
-           subtitle={{ home: greeting(), leave: 'Leave tracking', mbo: 'Weekly objectives & conversations', payslips: 'Payroll', inventory: 'Items & assets', org: 'Who reports to whom' }[tab] || 'Personal history'}
-           title={{ home: name, leave: 'My leave', mbo: 'My objectives', payslips: 'My payslips', inventory: 'Inventory', org: 'Org chart' }[tab] || 'My punch history'}>
+           subtitle={{ home: greeting(), leave: 'Leave tracking', onduty: 'Field work outside the office', mbo: 'Weekly objectives & conversations', payslips: 'Payroll', inventory: 'Items & assets', org: 'Who reports to whom' }[tab] || 'Personal history'}
+           title={{ home: name, leave: 'My leave', onduty: 'On duty', mbo: 'My objectives', payslips: 'My payslips', inventory: 'Inventory', org: 'Org chart' }[tab] || 'My punch history'}>
       <Toasts error={error} onClose={() => setError(null)} />
 
       {tab === 'home' && <LeaveBalance me={me} />}
       {tab === 'leave' && <EmployeeLeave me={me} />}
+      {tab === 'onduty' && <MyOnDuty me={me} />}
       {tab === 'mbo' && <EmployeeMbo me={me} threads={mbos} reload={loadMbo} />}
       {tab === 'payslips' && <EmployeePayslips me={me} />}
       {tab === 'inventory' && <EmployeeInventory me={me} />}
@@ -433,7 +437,7 @@ function EmployeeView({ me, ctx }) {
                         <td className="mono strong">{fmtDuration(list.length > 1 ? minutesBetween(list[0].time, list[list.length - 1].time) : 0)}</td>
                         <td><span className="count">{list.length}</span></td>
                         <td className="note-cell">{added.length
-                          ? <ModeTag addedBy={added[0].addedBy} />
+                          ? <ModeTag label={added[0].verifyLabel} addedBy={added[0].addedBy} />
                           : incomplete ? <span className="pay-flag">missing punch</span> : <span className="dim">—</span>}
                           {fix?.status === 'approved' && fix.decisionNote && <small className="sub">“{fix.decisionNote}”</small>}
                           {fix?.status === 'rejected' && <small className="sub">declined by {fix.decidedBy || '—'}{fix.decisionNote ? ` — “${fix.decisionNote}”` : ''}</small>}
@@ -750,6 +754,12 @@ function OpsView({ me, ctx, scope }) {
     catch (e) { setError(e.message); }
   }, [me.token]);
 
+  const [onDuty, setOnDuty] = useState([]);
+  const loadOnDuty = useCallback(async () => {
+    try { setOnDuty((await call('GET', isDirector ? '/api/on-duty/all' : '/api/on-duty/team', null, me.token)).requests || []); }
+    catch (e) { setError(e.message); }
+  }, [me.token, isDirector]);
+
   const loadMbo = useCallback(async () => {
     try {
       const d = await call('GET', isDirector ? '/api/mbo/all' : '/api/mbo/team', null, me.token);
@@ -793,11 +803,11 @@ function OpsView({ me, ctx, scope }) {
   }, [me.token, isDirector]);
 
   useEffect(() => {
-    load(); loadAgent(); loadLeave(); loadMbo(); loadFixes();
+    load(); loadAgent(); loadLeave(); loadMbo(); loadFixes(); loadOnDuty();
     // the agent auto-syncs in the background; keep the dashboard fresh
-    const t = setInterval(() => { load(); loadAgent(); loadLeave(); loadMbo(); loadFixes(); }, 20000);
+    const t = setInterval(() => { load(); loadAgent(); loadLeave(); loadMbo(); loadFixes(); loadOnDuty(); }, 20000);
     return () => clearInterval(t);
-  }, [load, loadAgent, loadLeave, loadMbo, loadFixes]);
+  }, [load, loadAgent, loadLeave, loadMbo, loadFixes, loadOnDuty]);
 
   const flash = (msg) => { setNotice(msg); setTimeout(() => setNotice(null), 5000); };
 
@@ -832,6 +842,7 @@ function OpsView({ me, ctx, scope }) {
     all: [isDirector ? 'Punch history' : 'Team punches', isDirector ? 'All punches' : 'Your reportees'],
     people: [peopleLabel, isDirector ? 'Roles & reporting' : 'People who report to you'],
     leave: ['Leave requests', isDirector ? 'Everyone · LTS' : 'Your team · LTS'],
+    onduty: ['On duty', isDirector ? 'Everyone · field work outside the office' : 'Your team · field work outside the office'],
     mbo: ['Objectives', isDirector ? 'Everyone · weekly objectives & conversations' : 'Your team · weekly objectives & conversations'],
     payroll: ['Payroll', isDirector ? 'Salaries, holidays & monthly runs' : 'Your team · finalized months'],
     inventory: ['Inventory', isDirector ? 'Everyone · who asked and received' : 'Your team · who asked and received'],
@@ -860,6 +871,7 @@ function OpsView({ me, ctx, scope }) {
              { key: 'all', label: isDirector ? 'Punch history' : 'Team punches', icon: 'log' },
              { key: 'people', label: peopleLabel, icon: 'crew', count: isDirector ? 0 : headcount },
              { key: 'leave', label: 'Leave requests', icon: 'calendar', count: pendingLeave },
+             { key: 'onduty', label: 'On duty', icon: 'pin', count: pendingOnDuty(onDuty, me) },
              { key: 'mbo', label: 'Objectives', icon: 'chat', count: mboWaiting },
              { key: 'payroll', label: 'Payroll', icon: 'money' },
              { key: 'inventory', label: 'Inventory', icon: 'box' },
@@ -892,6 +904,7 @@ function OpsView({ me, ctx, scope }) {
         </div>
 
         <PunchFixQueue me={me} fixes={fixes} reload={loadFixes} />
+        <OnDutyToday requests={onDuty} onOpen={() => setTab('onduty')} />
         {isDirector && <DashboardLeave me={me} requests={leaves} balanceOf={leaveBalanceOf} reload={loadLeave} onOpenAll={() => setTab('leave')} />}
 
         <div className="grid-2 wide-left">
@@ -1002,6 +1015,7 @@ function OpsView({ me, ctx, scope }) {
                                 onEdit={isDirector ? () => { setEditing(viewing); setViewing(null); } : undefined} />}
 
       {tab === 'leave' && <OpsLeave me={me} isDirector={isDirector} requests={leaves} balanceOf={leaveBalanceOf} reload={loadLeave} />}
+      {tab === 'onduty' && <OpsOnDuty me={me} isDirector={isDirector} requests={onDuty} reload={loadOnDuty} />}
       {tab === 'mbo' && <OpsMbo me={me} isDirector={isDirector} threads={mbos} people={people} reload={loadMbo} />}
       {tab === 'payroll' && <OpsPayroll me={me} isDirector={isDirector} people={people} />}
       {tab === 'inventory' && <OpsInventory me={me} isDirector={isDirector} people={people} />}

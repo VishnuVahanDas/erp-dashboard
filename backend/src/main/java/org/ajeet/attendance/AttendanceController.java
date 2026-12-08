@@ -1,6 +1,7 @@
 package org.ajeet.attendance;
 
 import org.ajeet.auth.AuthService;
+import org.ajeet.onduty.OnDutyService;
 import org.ajeet.web.CurrentAccount;
 import org.ajeet.web.Forbidden;
 import org.ajeet.web.Guard;
@@ -14,23 +15,30 @@ import java.io.IOException;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
 import static org.ajeet.attendance.AttendanceService.withFixes;
 
-/** /api/attendance: punches, scoped by the role the endpoint serves, with approved punch fixes merged in. */
+/**
+ * /api/attendance: punches, scoped by the role the endpoint serves, with approved punch fixes and
+ * on-duty days (past days only) merged in.
+ */
 @RestController
 @RequestMapping("/api/attendance")
 class AttendanceController {
 
     private final AttendanceService attendance;
     private final PunchFixService punchFixes;
+    private final OnDutyService onDuty;
     private final AuthService auth;
 
-    AttendanceController(AttendanceService attendance, PunchFixService punchFixes, AuthService auth) {
+    AttendanceController(AttendanceService attendance, PunchFixService punchFixes, OnDutyService onDuty,
+                         AuthService auth) {
         this.attendance = attendance;
         this.punchFixes = punchFixes;
+        this.onDuty = onDuty;
         this.auth = auth;
     }
 
@@ -38,12 +46,18 @@ class AttendanceController {
 
     record PersonMonth(String month, boolean linked, List<AttendanceService.AttendancePunch> punches) {}
 
+    /** Approved punch fixes and on-duty days as log entries: whose (null = everyone), day range optional. */
+    private List<AttendanceService.AttendancePunch> added(Set<Integer> enrolls, LocalDate from, LocalDate toExclusive) {
+        List<AttendanceService.AttendancePunch> out = new ArrayList<>(punchFixes.approvedPunches(enrolls, from, toExclusive));
+        out.addAll(onDuty.approvedPunches(enrolls, from, toExclusive));
+        return out;
+    }
+
     @GetMapping("/my")
     Punches my(@CurrentAccount AuthService.Account me) {
         if (me.enrollNumber() == null)
             throw new Forbidden("your account isn't linked to a device user yet - ask a director");
-        return new Punches(withFixes(attendance.punchesFor(me.enrollNumber()),
-                punchFixes.approvedPunches(Set.of(me.enrollNumber()), null, null)));
+        return new Punches(withFixes(attendance.punchesFor(me.enrollNumber()), added(Set.of(me.enrollNumber()), null, null)));
     }
 
     /** ?range=today, or ?date=YYYY-MM-DD for one day; otherwise the newest 500. */
@@ -55,9 +69,8 @@ class AttendanceController {
         Set<Integer> enrolls = auth.teamEnrolls(me.id());
         LocalDate day = date(date);
         List<AttendanceService.AttendancePunch> punches = attendance.punchesForTeam(enrolls, today, day);
-        // fixes are only for past days, so "today" never has any
-        return new Punches(today ? punches : withFixes(punches,
-                punchFixes.approvedPunches(enrolls, day, day == null ? null : day.plusDays(1))));
+        // fixes and on-duty entries are only for past days, so "today" never has any
+        return new Punches(today ? punches : withFixes(punches, added(enrolls, day, day == null ? null : day.plusDays(1))));
     }
 
     /** One person's month for the People details: directors anyone, managers their reportees. */
@@ -80,7 +93,7 @@ class AttendanceController {
         LocalDate from = ym.atDay(1), to = ym.plusMonths(1).atDay(1);
         return new PersonMonth(ym.toString(), person.enrollNumber() != null, person.enrollNumber() == null ? List.of()
                 : withFixes(attendance.punchesBetween(person.enrollNumber(), from, to),
-                        punchFixes.approvedPunches(Set.of(person.enrollNumber()), from, to)));
+                        added(Set.of(person.enrollNumber()), from, to)));
     }
 
     @GetMapping("/today")
@@ -94,8 +107,7 @@ class AttendanceController {
     Punches all(@CurrentAccount AuthService.Account me, @RequestParam(required = false) String date) {
         Guard.requireRole(me, AuthService.DIRECTOR);
         LocalDate day = date(date);
-        return new Punches(withFixes(attendance.punchesAll(day),
-                punchFixes.approvedPunches(null, day, day == null ? null : day.plusDays(1))));
+        return new Punches(withFixes(attendance.punchesAll(day), added(null, day, day == null ? null : day.plusDays(1))));
     }
 
     /** Optional ?date=YYYY-MM-DD; a malformed value answers 400. */

@@ -17,7 +17,8 @@ import java.util.Map;
  * Day rate = monthly gross / days in that month; hour rate = day rate / 8.
  * Each working day (Mon-Sat, not a holiday, from the salary's start date, up to
  * yesterday while the month is running) needs an 8:30 h first-to-last punch
- * span (lunch included), lowered by approved leave (full day: skipped;
+ * span (lunch included; an approved punch fix or on-duty request widens it,
+ * see widen), lowered by approved leave (full day: skipped;
  * half-day: 4 h; late/early of X h: 8:30 - X h). Missed time per day is capped
  * at 8 h (an absent day costs one day's pay); up to 10 minutes is forgiven,
  * anything more is rounded up to the next half hour. Cut = hour rate *
@@ -101,6 +102,15 @@ public final class PayrollRules {
         double otPay = round2(dayRate * otDays);
         return new Computed(workingDays, missedHours, round4(dayRate), round4(hourRate), gross, cut,
                 otDays, otPay, round2(Math.max(0, round2(gross - cut)) + otPay), days);
+    }
+
+    /**
+     * A day's first-to-last span widened by an in and an out from outside the device (an approved
+     * punch fix or on-duty request): the earliest in and the latest out of both. span may be null.
+     */
+    static LocalDateTime[] widen(LocalDateTime[] span, LocalDateTime in, LocalDateTime out) {
+        if (span == null) return new LocalDateTime[]{in, out};
+        return new LocalDateTime[]{span[0].isBefore(in) ? span[0] : in, span[1].isAfter(out) ? span[1] : out};
     }
 
     /** The non-empty notes joined with ", ". */

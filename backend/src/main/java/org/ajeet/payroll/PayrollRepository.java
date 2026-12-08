@@ -413,13 +413,38 @@ class PayrollRepository {
                 .query(rs -> {
                     LocalDate day = rs.getDate(1).toLocalDate();
                     LocalDateTime in = day.atTime(rs.getTime(2).toLocalTime()), out = day.atTime(rs.getTime(3).toLocalTime());
-                    LocalDateTime[] had = spans.get(day);
-                    spans.put(day, had == null ? new LocalDateTime[]{in, out} : new LocalDateTime[]{
-                            had[0].isBefore(in) ? had[0] : in, had[1].isAfter(out) ? had[1] : out});
+                    spans.put(day, PayrollRules.widen(spans.get(day), in, out));
                     notes.put(day, "punch fixed " + rs.getTime(2).toString().substring(0, 5) + "-"
                             + rs.getTime(3).toString().substring(0, 5) + " (approved by " + rs.getString(4) + ")");
                 });
         return notes;
+    }
+
+    /**
+     * Widens each working day's span with approved on-duty requests (field work counts like a punch
+     * in at its start and out at its end; Sundays and holidays are skipped, they need no span) and
+     * adds a note for the breakdown to notes. on_duty_requests may not exist on an older database.
+     */
+    void mergeApprovedOnDuty(long accountId, LocalDate first, LocalDate last,
+                             Map<LocalDate, LocalDateTime[]> spans, Map<LocalDate, String> notes) {
+        if (!tableExists("on_duty_requests")) return;
+        db.sql("""
+                        SELECT g.d::date, o.start_time, o.end_time, o.place, COALESCE(NULLIF(d.full_name,''), d.email)
+                        FROM on_duty_requests o
+                        LEFT JOIN accounts d ON d.id = o.decided_by
+                        CROSS JOIN LATERAL generate_series(GREATEST(o.from_date, ?), LEAST(o.to_date, ?), interval '1 day') AS g(d)
+                        WHERE o.account_id = ? AND o.status = 'approved' AND o.from_date <= ? AND o.to_date >= ?
+                          AND EXTRACT(ISODOW FROM g.d) <> 7
+                          AND NOT EXISTS (SELECT 1 FROM payroll_holidays h WHERE h.day = g.d::date)""")
+                .params(Date.valueOf(first), Date.valueOf(last), accountId, Date.valueOf(last), Date.valueOf(first))
+                .query(rs -> {
+                    LocalDate day = rs.getDate(1).toLocalDate();
+                    LocalDateTime in = day.atTime(rs.getTime(2).toLocalTime()), out = day.atTime(rs.getTime(3).toLocalTime());
+                    spans.put(day, PayrollRules.widen(spans.get(day), in, out));
+                    notes.merge(day, "on duty at " + rs.getString(4) + " " + rs.getTime(2).toString().substring(0, 5) + "-"
+                            + rs.getTime(3).toString().substring(0, 5) + " (approved by " + rs.getString(5) + ")",
+                            (a, b) -> a + ", " + b);
+                });
     }
 
     /** Approved overtime per day in the month. overtime_claims may not exist on an older database. */
@@ -534,7 +559,7 @@ class PayrollRepository {
 
     /**
      * Requests still waiting for a decision that touch the month, for people in its run:
-     * missed-punch fixes, overtime claims and leave. Oldest first.
+     * missed-punch fixes, overtime claims, on-duty requests and leave. Oldest first.
      */
     List<PayrollService.PendingRequest> pendingRequests(YearMonth ym) {
         List<String> parts = new ArrayList<>();
@@ -548,6 +573,12 @@ class PayrollRepository {
                        trim(to_char(o.days, 'FM990.99')) || ' day · ' || o.reason
                 FROM overtime_claims o
                 WHERE o.status = 'pending' AND o.day BETWEEN :first AND :last AND o.account_id """ + IN_RUN);
+        if (tableExists("on_duty_requests")) parts.add("""
+                SELECT 'onduty', d.id, d.account_id, d.from_date, d.to_date,
+                       d.place || ' · ' || to_char(d.start_time, 'HH24:MI') || '-' || to_char(d.end_time, 'HH24:MI')
+                           || ' · ' || d.purpose
+                FROM on_duty_requests d
+                WHERE d.status = 'pending' AND d.from_date <= :last AND d.to_date >= :first AND d.account_id """ + IN_RUN);
         parts.add("""
                 SELECT 'leave', l.id, l.account_id, l.from_date, l.to_date,
                        l.category || ' · ' || trim(to_char(l.days, 'FM990.99')) || ' day(s) · ' || l.reason
@@ -567,13 +598,18 @@ class PayrollRepository {
 
     /**
      * Past days in the month where someone in the run has an odd number of device punches (an in
-     * without an out) and no fix waiting or approved: the day only counts from first to last punch.
+     * without an out) and no fix or on-duty request waiting or approved: the day only counts from
+     * first to last punch.
      */
     List<PayrollService.MissingPunch> missingPunches(YearMonth ym) {
-        String noFix = tableExists("punch_fixes") ? """
+        String noFix = (tableExists("punch_fixes") ? """
                   AND NOT EXISTS (SELECT 1 FROM punch_fixes f WHERE f.account_id = a.id
                                   AND f.day = p.punch_time::date AND f.status IN ('pending','approved'))
-                """ : "";
+                """ : "") + (tableExists("on_duty_requests") ? """
+                  AND NOT EXISTS (SELECT 1 FROM on_duty_requests o WHERE o.account_id = a.id
+                                  AND p.punch_time::date BETWEEN o.from_date AND o.to_date
+                                  AND o.status IN ('pending','approved'))
+                """ : "");
         return db.sql("""
                         SELECT a.id, COALESCE(NULLIF(a.full_name,''), a.email), p.punch_time::date,
                                array_agg(to_char(p.punch_time, 'HH24:MI') ORDER BY p.punch_time)
@@ -611,6 +647,12 @@ class PayrollRepository {
             out.put("overtime", count("""
                     SELECT count(*) FROM overtime_claims WHERE status = 'approved' AND decided_at > :gen
                       AND day BETWEEN :first AND :last AND account_id """ + IN_RUN, gen, first, last, ym));
+        if (tableExists("on_duty_requests"))
+            out.put("onduty", count("""
+                    SELECT count(*) FROM on_duty_requests
+                    WHERE ((status = 'approved' AND decided_at > :gen)
+                           OR (status = 'cancelled' AND decided_at IS NOT NULL AND cancelled_at > :gen))
+                      AND from_date <= :last AND to_date >= :first AND account_id """ + IN_RUN, gen, first, last, ym));
         out.put("leave", count("""
                 SELECT count(*) FROM leave_requests
                 WHERE ((status = 'approved' AND decided_at > :gen)
