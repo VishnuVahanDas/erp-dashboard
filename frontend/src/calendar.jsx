@@ -7,7 +7,8 @@ import { CATS, HALF, isShort, useHolidays } from './leave.jsx';
 // Mirrors PayrollRules: a working day needs an 8:30 h first-to-last span (10 minutes of grace);
 // approved leave lowers it (half-day: 4 h left; late/early of X h: 8:30 h - X h; full day: nothing).
 // Approved on-field days arrive in `days` as an in and an out (past days, from /api/attendance/my), so they
-// widen the span the same way payroll does. The requests themselves are shown in Punch history only.
+// widen the span the same way payroll does (on a Sunday or holiday that work is overtime). The requests
+// themselves are shown in Punch history only.
 const SHIFT_MIN = 8 * 60 + 30;
 const HALF_DAY_REQUIRED_MIN = 4 * 60;
 const GRACE_MIN = 10;
@@ -205,8 +206,8 @@ function DayDialog({ x, onClose }) {
     missing: 'Only one punch for this day: the check-out (or check-in) is missing. Request a fix from Punch history.',
     absent: 'A working day with no punches and no approved leave.',
     leave: 'Covered by approved leave.',
-    holiday: 'Company holiday, a paid day off.',
-    sunday: 'Weekly off.',
+    holiday: x.list.some(isField) ? 'Company holiday: the on-field work is paid as overtime.' : 'Company holiday, a paid day off.',
+    sunday: x.list.some(isField) ? 'Weekly off: the on-field work is paid as overtime.' : 'Weekly off.',
     today: x.onBase ? 'You are on base right now.' : worked ? 'Signed out for now.' : 'No punch yet today.',
     future: 'Not counted yet.',
     none: 'No attendance is recorded for this day.',

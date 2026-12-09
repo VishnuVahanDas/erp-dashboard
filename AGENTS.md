@@ -37,8 +37,9 @@ backend/   Java 25, Spring Boot 4.1 (webmvc, jdbc, actuator), Maven wrapper
                                  writes punches); approvedPunches feeds the attendance views
     onduty/OnDuty{Controller,Service,Repository}  /on-duty/* field work outside the office, "On field" in the UI (own table; never
                                  writes punches): an approved request is an in at its start and an out at its
-                                 end on each working day; approvedPunches feeds the attendance views (past
-                                 days), PayrollRepository.mergeApprovedOnDuty widens payroll's day span
+                                 end on each day; approvedPunches feeds the attendance views (past days),
+                                 PayrollRepository.mergeApprovedOnDuty widens payroll's day span; on a Sunday /
+                                 holiday it is overtime from the first hour (PayrollRules.addFieldWorkOnDaysOff)
     notify/NotificationController  /notifications (the bell), reads the other services
     sync/SyncController          /status, POST /sync, /sync/status (directors)
     sync/SyncRepository          "Sync device" queue + agent heartbeat (shared tables, DDL = sdk's)

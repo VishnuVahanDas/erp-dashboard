@@ -96,8 +96,8 @@ class OnDutyRepository {
     }
 
     /**
-     * Approved requests as two log entries per working day (the end, then the start), for past
-     * days only, newest day first. Sundays and company holidays are left out, as payroll does.
+     * Approved requests as two log entries per day (the end, then the start), for past days only,
+     * newest day first. Sundays and company holidays are included: work on them is overtime.
      * enrolls null = everyone; people not linked to a device user are left out (they have no log).
      */
     List<AttendanceService.AttendancePunch> approvedPunches(Collection<Integer> enrolls, LocalDate from,
@@ -112,9 +112,7 @@ class OnDutyRepository {
                 LEFT JOIN accounts d ON d.id = o.decided_by
                 CROSS JOIN LATERAL generate_series(o.from_date, o.to_date, interval '1 day') AS g(d)
                 WHERE o.status = 'approved' AND a.enroll_number IS NOT NULL
-                  AND g.d < current_date AND EXTRACT(ISODOW FROM g.d) <> 7""");
-        if (tableExists("payroll_holidays"))
-            sql.append(" AND NOT EXISTS (SELECT 1 FROM payroll_holidays h WHERE h.day = g.d::date)");
+                  AND g.d < current_date""");
         if (enrolls != null) sql.append(" AND a.enroll_number IN (:enrolls)");
         if (from != null) sql.append(" AND g.d >= :from");
         if (toExclusive != null) sql.append(" AND g.d < :to");

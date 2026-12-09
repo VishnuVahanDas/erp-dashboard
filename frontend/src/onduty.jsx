@@ -2,8 +2,9 @@
  * On field — work outside the office (a site, a client, another city). It lives in Punch history only, next to
  * missed-punch fixes: the employee says where they worked, on which dates and from when to when; their reporting
  * manager (or a director) approves it in their Punch history. An approved request counts like a punch in at its
- * start and a punch out at its end on each working day (Sundays and holidays are skipped), so payroll and the
- * attendance views treat the day as worked. It isn't overtime and uses no leave. The API is /api/on-duty.
+ * start and a punch out at its end on each day, so payroll and the attendance views treat the day as worked. On a
+ * Sunday or holiday the work is overtime from its first hour (PayrollRules.addFieldWorkOnDaysOff). It uses no
+ * leave. The API is /api/on-duty.
  */
 
 import { useCallback, useEffect, useState } from 'react';
@@ -27,7 +28,15 @@ const fmtStamp = (ms) => (ms ? new Date(ms).toLocaleString('en-GB', { day: '2-di
 const fieldRange = (r) => (r.from === r.to ? fmtDay(r.from) : `${fmtDay(r.from)} – ${fmtDay(r.to)}`);
 const minutes = (a, b) => Math.max(0, (+b.slice(0, 2) * 60 + +b.slice(3, 5)) - (+a.slice(0, 2) * 60 + +a.slice(3, 5)));
 const calendarDays = (from, to) => Math.round((parse(to) - parse(from)) / 86400000) + 1;
-const isSunday = (s) => parse(s).getUTCDay() === 0;
+/** Overtime days for this many minutes on a day off: whole hours, in 2-hour bands (OvertimeService.otDays). */
+const otDaysFor = (min) => { const h = Math.floor(min / 60); return h < 1 ? 0 : h <= 2 ? 0.25 : h <= 4 ? 0.5 : h <= 6 ? 0.75 : 1; };
+const OT_TEXT = { 0.25: '¼ day', 0.5: '½ day', 0.75: '¾ day', 1: '1 day' };
+/** "2 working days + 1 day off as overtime"; r.days counts the working days, the rest are Sundays / holidays. */
+const dayCount = (r) => {
+  const off = calendarDays(r.from, r.to) - r.days;
+  return [r.days > 0 && `${r.days} working day${r.days === 1 ? '' : 's'}`,
+    off > 0 && `${off} day${off === 1 ? '' : 's'} off as overtime`].filter(Boolean).join(' + ');
+};
 
 /** Approved requests covering day d (yyyy-MM-dd). */
 const onFieldOn = (requests, d) => requests.filter((r) => r.status === 'approved' && r.from <= d && r.to >= d);
@@ -55,8 +64,9 @@ function RequestDialog({ me, onClose, onDone }) {
   const tooLong = from && to && to >= from && calendarDays(from, to) > MAX_DAYS;
   const problem = !from || !to || to < from ? "'To' must be on or after 'From'"
     : tooLong ? `One request covers at most ${MAX_DAYS} days — send another for the rest`
-      : mins <= 0 ? 'The end time must be after the start time'
-        : days === 0 ? 'Those dates are all Sundays or holidays — for work on a day off, ask your manager for overtime' : null;
+      : mins <= 0 ? 'The end time must be after the start time' : null;
+  const off = problem ? 0 : calendarDays(from, to) - days;
+  const ot = otDaysFor(mins);
 
   const pick = (k) => {
     setPreset(k);
@@ -113,12 +123,14 @@ function RequestDialog({ me, onClose, onDone }) {
                     placeholder="e.g. Drone survey of 40 acres for the client; demo flight for their team." />
         </label>
         <div className={`leave-sum ${problem ? 'err' : ''}`}><Icon name="pin" /><span>
-          {problem || <><b>{days} working day{days === 1 ? '' : 's'}</b> · {start}–{end} ({fmtDuration(mins)}) each day.
-            Sundays and holidays in between don't count.</>}
+          {problem || <><b>{dayCount({ from, to, days })}</b> · {start}–{end} ({fmtDuration(mins)}) each day.
+            {off > 0 && (ot ? <> Each Sunday / holiday pays <b>{OT_TEXT[ot]}</b> of overtime.</> : ' Under an hour on a day off isn’t overtime.')}</>}
         </span></div>
         <small className="dim">Your reporting manager (or a director) approves it; managers ask their own reporting manager.
           On each day it counts like a punch in at the start and a punch out at the end — if you also punch at the office that
-          day, the earliest in and the latest out count. It isn't overtime and uses no leave.</small>
+          day, the earliest in and the latest out count. It uses no leave. On a working day it isn’t overtime; on a Sunday or
+          holiday every hour is: paid at the day rate, 1–2 h ¼ day, 3–4 h ½, 5–6 h ¾, 7 h or more a full day. Didn’t work
+          on a Sunday in between? Send separate requests for the days you worked.</small>
         {error && <div className="inline err">{error}</div>}
         <div className="modal-actions">
           <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
@@ -156,7 +168,7 @@ export function MyOnField({ me, onLoaded }) {
     catch (e) { setError(e.message); }
   };
   const canWithdraw = (r) => r.status === 'pending' || (r.status === 'approved' && r.from > today);
-  const out = isSunday(today) ? [] : onFieldOn(list, today);
+  const out = onFieldOn(list, today);
 
   // Toasts and the dialog stay outside .panel: its backdrop-filter would trap their position: fixed.
   return (<>
@@ -174,7 +186,7 @@ export function MyOnField({ me, onLoaded }) {
           {list.slice(0, 10).map((r) => (
             <li key={r.id}>
               <span><b>{fieldRange(r)} · {r.start}–{r.end} · {r.place}</b>
-                <small>{r.purpose}</small>
+                <small>{dayCount(r)} — {r.purpose}</small>
                 {r.status !== 'pending' && r.status !== 'cancelled' && (
                   <small className={r.status === 'rejected' ? 'pay-rejected' : ''}>
                     {STATUS[r.status]} by {r.decidedBy || '—'} {fmtStamp(r.decidedAt)}{r.note ? ` — “${r.note}”` : ''}</small>
@@ -248,7 +260,7 @@ export function OnFieldQueue({ me, requests, reload }) {
             <div key={r.id} className="leave-card">
               <div className="who"><Avatar label={r.name} accountId={r.accountId} /><span>{r.name}<small>asked {fmtStamp(r.appliedAt)}</small></span></div>
               <div className="leave-what"><span className="cat-tag duty">On field</span><b>{fieldRange(r)}</b>
-                <span className="muted">{r.start}–{r.end} · {r.days} day{r.days === 1 ? '' : 's'}</span></div>
+                <span className="muted">{r.start}–{r.end} · {dayCount(r)}</span></div>
               <div><b>{r.place}</b><p title={r.purpose}>{r.purpose}</p></div>
               <div className="leave-act">
                 <button className="btn danger small" onClick={() => setDeciding({ req: r, approve: false })}>Decline</button>
@@ -272,7 +284,7 @@ export function OnFieldHistory({ me, isDirector, requests, reload }) {
   const [error, setError] = useState(null);
   const flash = (m) => { setNotice(m); setTimeout(() => setNotice(null), 5000); };
   const today = todayStr();
-  const out = isSunday(today) ? [] : onFieldOn(requests, today);
+  const out = onFieldOn(requests, today);
   const shown = requests.filter((r) => (!status || r.status === status) &&
     (!q || `${r.name} ${r.email} ${r.place} ${r.purpose}`.toLowerCase().includes(q.toLowerCase())));
 
@@ -306,7 +318,7 @@ export function OnFieldHistory({ me, isDirector, requests, reload }) {
               {shown.map((r) => (
                 <tr key={r.id}>
                   <td><div className="who"><Avatar label={r.name} accountId={r.accountId} /><span>{r.name}<small>asked {fmtStamp(r.appliedAt)}</small></span></div></td>
-                  <td className="strong">{fieldRange(r)}<small className="sub">{r.days} working day{r.days === 1 ? '' : 's'}</small></td>
+                  <td className="strong">{fieldRange(r)}<small className="sub">{dayCount(r)}</small></td>
                   <td className="mono">{r.start}–{r.end}</td>
                   <td><b>{r.place}</b><small className="sub reason" title={r.purpose}>{r.purpose}</small></td>
                   <td>

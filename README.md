@@ -245,15 +245,22 @@ the top of their Punch history (Team punches for a manager; the tab shows the
 waiting count), and finds every request under Punch history → **On field**;
 nobody decides their own and the first decision wins. An
 approved request counts like a punch in at its start and a punch out at its end
-on each working day of the range (Sundays and company holidays are skipped):
-payroll widens the day's span with it, exactly as for a missed-punch fix, so
-office in the morning plus a site in the afternoon still makes a full day. The
-punch history views show those entries as "On field · place" (past days only;
-My calendar counts them as worked through the same entries), and the "you
-didn't punch properly" reminder and payroll's missing-punch warning
-skip days covered by a pending or approved request. It uses no leave and isn't
-overtime (a manager can still grant overtime for a long day in the field). One
-open request per person per day. Like leave, it can't be sent, approved or
+on each day of the range: payroll widens the day's span with it, exactly as for
+a missed-punch fix, so office in the morning plus a site in the afternoon still
+makes a full day. The punch history views show those entries as "On field ·
+place" (past days only; My calendar counts them as worked through the same
+entries), and the "you didn't punch properly" reminder and payroll's
+missing-punch warning skip days covered by a pending or approved request. It
+uses no leave. On a working day it isn't overtime (a manager can still grant
+overtime for a long day in the field). **On a Sunday or company holiday it is
+overtime from the first hour**: approving the request approves it, and payroll
+pays the day's whole span (field hours widened by any punch that day) at the
+day rate in the overtime bands: 1–2 h ¼ day, 3–4 h ½, 5–6 h ¾, 7 h or more a
+full day (09:00–18:00 on a Sunday = 1 day). It replaces a smaller overtime
+claim for that day and is never added to one; a day later in a running month
+is paid once it has passed. A request may cover only days off; someone who
+rested on a Sunday in the middle sends two requests. One open request per
+person per day. Like leave, it can't be sent, approved or
 cancelled once approved in a month whose payroll is finalized or paid.
 
 **Personal quotas:** quotas differ per person. A director (anyone) or the
@@ -383,8 +390,9 @@ fix, overtime, on-duty and leave writes take the month's payroll lock shared, so
 nothing slips in while a month is being finalized.
 
 **Overtime:** counted past the 9 h office day (first to last punch, 1 h lunch
-included, widened by an approved missed-punch fix; on-duty time doesn't count,
-a manager grants overtime for a long day in the field), in whole hours rounded
+included, widened by an approved missed-punch fix; on-field time doesn't count
+on a working day, a manager grants overtime for a long day in the field; on a
+Sunday or holiday it is overtime from the first hour, see On field), in whole hours rounded
 down, one quarter day per 2-hour band. 8:30 h is a full day with no cut; between
 8:30 and 10:00 nothing is cut or paid.
 

@@ -422,30 +422,32 @@ class PayrollRepository {
     }
 
     /**
-     * Widens each working day's span with approved on-duty ("On field") requests (field work counts like a punch
-     * in at its start and out at its end; Sundays and holidays are skipped, they need no span) and
-     * adds a note for the breakdown to notes. on_duty_requests may not exist on an older database.
+     * Widens each day's span with approved on-duty ("On field") requests (field work counts like a
+     * punch in at its start and out at its end). On a working day it adds a note for the breakdown to
+     * notes; Sundays and company holidays are returned instead (day -> note), because that work is
+     * overtime (PayrollRules.addFieldWorkOnDaysOff). on_duty_requests may not exist on an older database.
      */
-    void mergeApprovedOnDuty(long accountId, LocalDate first, LocalDate last,
-                             Map<LocalDate, LocalDateTime[]> spans, Map<LocalDate, String> notes) {
-        if (!tableExists("on_duty_requests")) return;
+    Map<LocalDate, String> mergeApprovedOnDuty(long accountId, LocalDate first, LocalDate last,
+                                               Map<LocalDate, LocalDateTime[]> spans, Map<LocalDate, String> notes) {
+        Map<LocalDate, String> daysOff = new HashMap<>();
+        if (!tableExists("on_duty_requests")) return daysOff;
         db.sql("""
-                        SELECT g.d::date, o.start_time, o.end_time, o.place, COALESCE(NULLIF(d.full_name,''), d.email)
+                        SELECT g.d::date, o.start_time, o.end_time, o.place, COALESCE(NULLIF(d.full_name,''), d.email),
+                               EXTRACT(ISODOW FROM g.d) = 7 OR EXISTS (SELECT 1 FROM payroll_holidays h WHERE h.day = g.d::date)
                         FROM on_duty_requests o
                         LEFT JOIN accounts d ON d.id = o.decided_by
                         CROSS JOIN LATERAL generate_series(GREATEST(o.from_date, ?), LEAST(o.to_date, ?), interval '1 day') AS g(d)
-                        WHERE o.account_id = ? AND o.status = 'approved' AND o.from_date <= ? AND o.to_date >= ?
-                          AND EXTRACT(ISODOW FROM g.d) <> 7
-                          AND NOT EXISTS (SELECT 1 FROM payroll_holidays h WHERE h.day = g.d::date)""")
+                        WHERE o.account_id = ? AND o.status = 'approved' AND o.from_date <= ? AND o.to_date >= ?""")
                 .params(Date.valueOf(first), Date.valueOf(last), accountId, Date.valueOf(last), Date.valueOf(first))
-                .query(rs -> {
+                .query((RowCallbackHandler) rs -> {
                     LocalDate day = rs.getDate(1).toLocalDate();
                     LocalDateTime in = day.atTime(rs.getTime(2).toLocalTime()), out = day.atTime(rs.getTime(3).toLocalTime());
                     spans.put(day, PayrollRules.widen(spans.get(day), in, out));
-                    notes.merge(day, "on field at " + rs.getString(4) + " " + rs.getTime(2).toString().substring(0, 5) + "-"
-                            + rs.getTime(3).toString().substring(0, 5) + " (approved by " + rs.getString(5) + ")",
-                            (a, b) -> a + ", " + b);
+                    String note = "on field at " + rs.getString(4) + " " + rs.getTime(2).toString().substring(0, 5) + "-"
+                            + rs.getTime(3).toString().substring(0, 5) + " (approved by " + rs.getString(5) + ")";
+                    (rs.getBoolean(6) ? daysOff : notes).merge(day, note, (a, b) -> a + ", " + b);
                 });
+        return daysOff;
     }
 
     /** Approved overtime per day in the month. overtime_claims may not exist on an older database. */

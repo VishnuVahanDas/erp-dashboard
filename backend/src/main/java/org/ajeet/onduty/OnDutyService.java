@@ -25,10 +25,12 @@ import java.util.Set;
  * Nobody decides their own request, and the first decision wins.
  *
  * An approved request counts as time at work: payroll and the attendance views treat its start
- * and end like a punch in and a punch out on each working day of the range (Sundays and company
- * holidays are skipped), so it adds to any device punches that day - office in the morning and a
- * site in the afternoon still make a full day. It isn't overtime: overtime is claimed or granted
- * in the overtime module as before. No leave quota is used.
+ * and end like a punch in and a punch out on each day of the range, so it adds to any device
+ * punches that day - office in the morning and a site in the afternoon still make a full day. On a
+ * working day that is all (it isn't overtime; that is claimed in the overtime module as before).
+ * On a Sunday or company holiday the work is overtime from its first hour, paid by payroll
+ * (PayrollRules.addFieldWorkOnDaysOff); approving the request approves it. No leave quota is used.
+ * days = the working days in the range; the rest are days off.
  *
  * One open (pending or approved) request per person per day: applying takes a lock on the person
  * for the transaction, so two requests at once can't overlap. A request covers at most
@@ -109,9 +111,7 @@ public class OnDutyService {
         String place = text(in.place(), MAX_PLACE, "say where you worked (site, client or city)", "place");
         String purpose = text(in.purpose(), MAX_TEXT, "say what the work was", "purpose");
 
-        int days = workingDays(from, to, repo.holidays(from, to)).size();
-        if (days == 0)
-            throw new IllegalArgumentException("those dates are all Sundays or holidays - for work on a day off, ask your manager for overtime");
+        int days = workingDays(from, to, repo.holidays(from, to)).size(); // 0 is fine: days off only (overtime)
 
         repo.lockAccount(who.id());
         requireOpenPayroll(from, to);
@@ -163,7 +163,7 @@ public class OnDutyService {
 
     // --------------------------------------------------------------- helpers
 
-    /** The days in [from, to] that count: not a Sunday and not a company holiday. */
+    /** The working days in [from, to]: not a Sunday and not a company holiday (the others are overtime). */
     static List<LocalDate> workingDays(LocalDate from, LocalDate to, Set<LocalDate> holidays) {
         List<LocalDate> out = new ArrayList<>();
         for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1))
