@@ -13,6 +13,7 @@ export const COMPANY = {
 
 // same formats as payroll.jsx (kept here so this module stands alone)
 const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const less = (n) => (n ? `− ${money(n)}` : money(0));
 const hrs = (n) => `${Math.round(Number(n || 0) * 100) / 100} h`;
 const days = (d) => `${Math.round(d * 100) / 100} day${d > 1 ? 's' : ''}`;
 const monthName = (ym) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -41,6 +42,26 @@ export function rupeesInWords(amount) {
   return `Rupees ${words(r)}${p ? ` and ${two(p)} Paise` : ''} Only`;
 }
 
+/* --------------------------------------------------------------- figures */
+
+/**
+ * A payslip line's figures, the same on screen (payroll.jsx) and on paper. Gross salary = basic + HRA +
+ * other allowance for the full month; CTC = gross salary + bonus. Net pay is the server's p.net:
+ * max(0, gross - cut - PF - misc) + overtime + bonus, so capped says the deductions ate the whole pay part.
+ */
+export function slipAmounts(p) {
+  const bonus = Number(p.bonus) || 0, pf = Number(p.pf) || 0, misc = Number(p.miscellaneous) || 0;
+  const overtime = Number(p.overtimePay) || 0;
+  const grossSalary = p.basic + p.hra + p.otherAllowance;
+  return {
+    bonus, pf, misc, overtime, grossSalary,
+    ctc: grossSalary + bonus,
+    totalEarnings: p.gross + overtime + bonus,
+    totalDeductions: p.cut + pf + misc,
+    capped: p.gross - p.cut - pf - misc < 0,
+  };
+}
+
 /* -------------------------------------------------------------- document */
 
 const PhoneIcon = () => (
@@ -59,27 +80,23 @@ export function PayslipDocument({ p, enrollNumber, employeeCode, generatedOn = n
   const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
   const prorated = p.gross < p.fullGross;
   const correction = Number(p.correctionHours) || 0;
-  const bonus = Number(p.bonus) || 0;
-  const pf = Number(p.pf) || 0;
-  const miscellaneous = Number(p.miscellaneous) || 0;
-  const ctc = p.basic + p.hra + p.otherAllowance + bonus;
+  const a = slipAmounts(p);
 
+  // every head is listed, at 0.00 when it doesn't apply this month
   const earnings = [
     ['Basic', p.basic],
     ['House rent allowance (HRA)', p.hra],
     ['Other allowance', p.otherAllowance],
-    ...(bonus > 0 ? [['Bonus', bonus]] : []),
     ...(prorated ? [['Joined mid-month (not payable)', -(p.fullGross - p.gross)]] : []),
-    ...(p.overtimePay > 0 ? [[`Overtime · ${days(p.overtimeDays)} × ${money(p.dayRate)}`, p.overtimePay]] : []),
+    ['Bonus', a.bonus],
+    [a.overtime > 0 ? `Overtime · ${days(p.overtimeDays)} × ${money(p.dayRate)}` : 'Overtime', a.overtime],
   ];
   const deductions = [
-    [`Attendance · ${hrs(Math.max(0, p.missedHours + correction))} × ${money(p.hourRate)}`, p.cut],
-    ...(pf > 0 ? [['Provident Fund (PF)', pf]] : []),
-    ...(miscellaneous > 0 ? [['Miscellaneous', miscellaneous]] : []),
+    [`Cut · ${hrs(Math.max(0, p.missedHours + correction))} missed × ${money(p.hourRate)}`, p.cut],
+    ['Provident Fund (PF)', a.pf],
+    ['Miscellaneous', a.misc],
   ];
   const rows = Math.max(earnings.length, deductions.length);
-  const totalEarnings = p.gross + (p.overtimePay || 0) + bonus;
-  const totalDeductions = p.cut + pf + miscellaneous;
 
   return (
     <article className="slip">
@@ -111,6 +128,22 @@ export function PayslipDocument({ p, enrollNumber, employeeCode, generatedOn = n
         </tbody>
       </table>
 
+      <table className="slip-sum">
+        <thead>
+          <tr><th>Gross salary</th><th>Bonus</th><th>CTC (gross + bonus)</th><th>Cut</th><th>PF + misc.</th><th>Net pay</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>{money(a.grossSalary)}</td>
+            <td>{money(a.bonus)}</td>
+            <td>{money(a.ctc)}</td>
+            <td>{less(p.cut)}</td>
+            <td>{less(a.pf + a.misc)}</td>
+            <td className="net">{money(p.net)}</td>
+          </tr>
+        </tbody>
+      </table>
+
       <table className="slip-amounts">
         <thead>
           <tr><th>Earnings</th><th className="amt">Amount</th><th>Deductions</th><th className="amt">Amount</th></tr>
@@ -125,12 +158,8 @@ export function PayslipDocument({ p, enrollNumber, employeeCode, generatedOn = n
             </tr>
           ))}
           <tr className="tot">
-            <td>Total earnings</td><td className="amt">{money(totalEarnings)}</td>
-            <td>Total deductions</td><td className="amt">{money(totalDeductions)}</td>
-          </tr>
-          <tr>
-            <td><small className="dim">Cost to Company (CTC)</small></td><td className="amt"><small className="dim">{money(ctc)}</small></td>
-            <td></td><td className="amt"></td>
+            <td>Total earnings</td><td className="amt">{money(a.totalEarnings)}</td>
+            <td>Total deductions</td><td className="amt">{money(a.totalDeductions)}</td>
           </tr>
         </tbody>
       </table>
@@ -138,14 +167,17 @@ export function PayslipDocument({ p, enrollNumber, employeeCode, generatedOn = n
       <div className="slip-net">
         <div>
           <span>Net pay</span>
-          <small>{rupeesInWords(totalEarnings - totalDeductions)}</small>
+          <small>{rupeesInWords(p.net)}</small>
         </div>
-        <b>{money(totalEarnings - totalDeductions)}</b>
+        <b>{money(p.net)}</b>
       </div>
 
       <div className="slip-notes">
         <p>Missed hours {hrs(p.missedHours)}{correction ? `, correction ${correction > 0 ? '+' : ''}${hrs(correction)}` : ''}
           {p.correctionNote ? ` (“${p.correctionNote}”)` : ''}.</p>
+        <p>CTC = gross salary (basic + HRA + other allowance) + bonus.
+          Net pay = gross − cut − PF − miscellaneous, plus overtime and bonus.</p>
+        {a.capped && <p>The deductions are more than this month’s pay, so that part is paid as ₹0.00; overtime and bonus are paid in full.</p>}
         <p>Day rate = gross ÷ {lastDay} days = {money(p.dayRate)}; hour rate = day rate ÷ 8 = {money(p.hourRate)}.
           Sundays, holidays and approved leave are paid; overtime is paid at the day rate.</p>
       </div>

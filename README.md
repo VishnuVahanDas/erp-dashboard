@@ -373,8 +373,11 @@ a finalized month can't change. On a draft month the director can also add a
 **bonus**, **PF** and **miscellaneous** deduction per person (Payroll → the
 month → **Deductions**). Net pay = max(0, gross − cut − PF − miscellaneous) +
 overtime pay + bonus (`PayrollRules.net`). Regenerating the month keeps the
-corrections, bonus, PF and miscellaneous already entered. The payslip shows
-them when above 0, and CTC = basic + HRA + other allowance + bonus.
+corrections, bonus, PF and miscellaneous already entered. The payslip (on
+screen and the downloaded PDF) always lists bonus, cut, PF and miscellaneous
+(₹0.00 when they don't apply) and a summary of gross salary (basic + HRA +
+other allowance), bonus, **CTC = gross salary + bonus**, cut, PF + misc and
+net pay; the director's month table has Bonus and PF + misc columns.
 
 **Finalizing and reopening:** a month can only be finalized once nothing for
 it is waiting: no pending missed-punch fix, overtime claim, on-duty request or

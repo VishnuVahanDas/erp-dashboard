@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Avatar, Empty, Icon, Modal, Stat, Toasts, call, fmtDuration } from './ui.jsx';
 import { MyOvertime, OT_RULE, OvertimeHistory, OvertimePanel, otDaysLabel, pendingOvertimeCount } from './overtime.jsx';
-import { PayslipPrint, printPayslip } from './payslip.jsx';
+import { PayslipPrint, printPayslip, slipAmounts } from './payslip.jsx';
 
 const STATUS = {
   draft: { label: 'Draft', pill: 'warn' },
@@ -351,10 +351,10 @@ function LinesTable({ lines, editable, onDays, onCorrect, onDeductions, onPerson
     <div className="table-wrap">
       <table className="leave-table">
         <thead>
-          <tr><th>Person</th><th>Working days</th><th>Missed</th><th>Correction</th><th>Gross</th><th>Cut</th><th>Overtime</th><th>Net</th><th /></tr>
+          <tr><th>Person</th><th>Working days</th><th>Missed</th><th>Correction</th><th>Gross</th><th>Bonus</th><th>Cut</th><th>PF + misc</th><th>Overtime</th><th>Net</th><th /></tr>
         </thead>
         <tbody>
-          {lines.map((l) => (
+          {lines.map((l) => { const a = slipAmounts(l); return (
             <tr key={l.accountId}>
               <td>
                 <button className="link who" title="Pay and overtime history" onClick={() => onPerson(l)}>
@@ -366,7 +366,10 @@ function LinesTable({ lines, editable, onDays, onCorrect, onDeductions, onPerson
               <td className="mono">{l.correctionHours ? <>{l.correctionHours > 0 ? '+' : ''}{hrs(l.correctionHours)}
                 <small className="sub reason" title={l.correctionNote}>{l.correctionNote}</small></> : <span className="dim">—</span>}</td>
               <td className="mono">{money(l.gross)}{l.gross < l.fullGross && <small className="sub">prorated of {money(l.fullGross)}</small>}</td>
+              <td className="mono">{a.bonus ? `+ ${money(a.bonus)}` : <span className="dim">—</span>}<small className="sub">CTC {money(a.ctc)}</small></td>
               <td className="mono">{l.cut ? `− ${money(l.cut)}` : <span className="dim">—</span>}<small className="sub">{hrs(totalHours(l))} × {money(l.hourRate)}</small></td>
+              <td className="mono">{a.pf + a.misc ? <>− {money(a.pf + a.misc)}<small className="sub">PF {money(a.pf)} · misc {money(a.misc)}</small></>
+                : <span className="dim">—</span>}</td>
               <td className="mono">{l.overtimePay ? <>+ {money(l.overtimePay)}<small className="sub">{otDaysLabel(l.overtimeDays)} × {money(l.dayRate)}</small></>
                 : <span className="dim">—</span>}</td>
               <td className="mono strong">{money(l.net)}</td>
@@ -378,7 +381,7 @@ function LinesTable({ lines, editable, onDays, onCorrect, onDeductions, onPerson
                 </div>
               </td>
             </tr>
-          ))}
+          ); })}
         </tbody>
       </table>
     </div>
@@ -1238,7 +1241,7 @@ function PersonPayDialog({ me, person, onClose }) {
       {!lines ? <p className="muted">Loading…</p> : !lines.length ? <p className="dim">No payroll months to show.</p> : (
         <div className="table-wrap pay-days">
           <table className="leave-table">
-            <thead><tr><th>Month</th><th>Status</th><th>Days</th><th>Missed</th><th>Cut</th><th>Overtime</th><th>Net</th><th /></tr></thead>
+            <thead><tr><th>Month</th><th>Status</th><th>Days</th><th>Missed</th><th>Cut</th><th>Bonus</th><th>PF + misc</th><th>Overtime</th><th>Net</th><th /></tr></thead>
             <tbody>
               {lines.map((l) => (
                 <tr key={l.month}>
@@ -1247,6 +1250,8 @@ function PersonPayDialog({ me, person, onClose }) {
                   <td className="mono">{l.workingDays}</td>
                   <td className="mono">{hrs(totalHours(l))}</td>
                   <td className="mono">{l.cut ? `− ${money(l.cut)}` : '—'}</td>
+                  <td className="mono">{l.bonus ? `+ ${money(l.bonus)}` : '—'}</td>
+                  <td className="mono">{(l.pf || 0) + (l.miscellaneous || 0) ? `− ${money((l.pf || 0) + (l.miscellaneous || 0))}` : '—'}</td>
                   <td className="mono">{l.overtimePay ? <>+ {money(l.overtimePay)}<small className="sub">{otDaysLabel(l.overtimeDays)}</small></> : '—'}</td>
                   <td className="mono strong">{money(l.net)}</td>
                   <td className="row-act"><button className="btn ghost small" onClick={() => setDays(l)}>Days</button></td>
@@ -1266,6 +1271,7 @@ function PersonPayDialog({ me, person, onClose }) {
 
 function Payslip({ p, onDays, enrollNumber, employeeCode }) {
   const prorated = p.gross < p.fullGross;
+  const a = slipAmounts(p);
   return (
     <article className="payslip">
       <header className="payslip-head">
@@ -1285,8 +1291,10 @@ function Payslip({ p, onDays, enrollNumber, employeeCode }) {
             <dt>Other allowance</dt><dd>{money(p.otherAllowance)}</dd>
             {prorated && <><dt>Joined mid-month</dt><dd>− {money(p.fullGross - p.gross)}</dd></>}
             <dt className="tot">Gross</dt><dd className="tot">{money(p.gross)}</dd>
-            {p.overtimePay > 0 && <><dt>Overtime · {otDaysLabel(p.overtimeDays)} × {money(p.dayRate)}</dt>
-              <dd>+ {money(p.overtimePay)}</dd></>}
+            <dt>Bonus</dt><dd>+ {money(a.bonus)}</dd>
+            <dt>{p.overtimePay > 0 ? `Overtime · ${otDaysLabel(p.overtimeDays)} × ${money(p.dayRate)}` : 'Overtime'}</dt>
+            <dd>+ {money(a.overtime)}</dd>
+            <dt className="tot">Total earnings</dt><dd className="tot">{money(a.totalEarnings)}</dd>
           </dl>
         </section>
         <section>
@@ -1294,13 +1302,22 @@ function Payslip({ p, onDays, enrollNumber, employeeCode }) {
           <dl>
             <dt>Missed hours</dt><dd>{hrs(p.missedHours)}</dd>
             {p.correctionHours !== 0 && <><dt>Correction</dt><dd>{p.correctionHours > 0 ? '+' : ''}{hrs(p.correctionHours)}</dd></>}
-            <dt>Rate</dt><dd>{hrs(totalHours(p))} × {money(p.hourRate)}</dd>
-            <dt className="tot">Cut</dt><dd className="tot">− {money(p.cut)}</dd>
+            <dt>Cut · {hrs(totalHours(p))} × {money(p.hourRate)}</dt><dd>− {money(p.cut)}</dd>
+            <dt>Provident Fund (PF)</dt><dd>− {money(a.pf)}</dd>
+            <dt>Miscellaneous</dt><dd>− {money(a.misc)}</dd>
+            <dt className="tot">Total deductions</dt><dd className="tot">− {money(a.totalDeductions)}</dd>
           </dl>
           {p.correctionNote && <p className="payslip-note">“{p.correctionNote}”</p>}
         </section>
       </div>
+      <div className="payslip-sum">
+        <div><span>Gross salary</span><b>{money(a.grossSalary)}</b><small>basic + HRA + other</small></div>
+        <div><span>Bonus</span><b>{money(a.bonus)}</b></div>
+        <div><span>CTC</span><b>{money(a.ctc)}</b><small>gross salary + bonus</small></div>
+        <div><span>Cut</span><b>− {money(p.cut)}</b><small>{hrs(totalHours(p))} missed</small></div>
+      </div>
       <footer className="payslip-net"><span>Net pay</span><b>{money(p.net)}</b></footer>
+      {a.capped && <small className="dim payslip-rule">The deductions are more than this month’s pay, so that part is paid as ₹0.00; overtime and bonus are paid in full.</small>}
       <small className="dim payslip-rule">Day rate = gross ÷ days in {monthLabel(p.month)} = {money(p.dayRate)}; hour rate = day rate ÷ 8.
         Sundays, holidays and approved leave are paid. {OT_RULE}</small>
       <div className="leave-act no-print">

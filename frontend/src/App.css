@@ -873,6 +873,11 @@ button.link.who:hover > span { color: var(--cyan); }
 .payslip-who span { font-size: 11px; color: var(--muted); font-weight: 600; }
 .payslip-who small { font-size: 11px; color: var(--dim); }
 .payslip-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.payslip-sum { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.payslip-sum > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); }
+.payslip-sum span { font-size: 11px; color: var(--muted); font-weight: 600; }
+.payslip-sum b { font-family: var(--mono); font-size: 15px; }
+.payslip-sum small { font-size: 11px; color: var(--dim); }
 .payslip-cols h4 { font-size: 12px; color: var(--muted); margin: 0 0 8px; text-transform: uppercase; letter-spacing: 0.08em; }
 .payslip-cols dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0; font-size: 13px; }
 .payslip-cols dd { margin: 0; text-align: right; font-family: var(--mono); }
@@ -882,7 +887,7 @@ button.link.who:hover > span { color: var(--cyan); }
 .payslip-net span { font-weight: 600; }
 .payslip-net b { font-family: var(--mono); font-size: 22px; color: var(--cyan); }
 .payslip-rule { font-size: 11px; }
-@media (max-width: 560px) { .payslip-who, .payslip-cols { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .payslip-who, .payslip-cols { grid-template-columns: 1fr; } .payslip-sum { grid-template-columns: 1fr 1fr; } }
 
 /* print just the payslip, black on white */
 /* payslip as an A4 letterhead document (payslip.jsx): hidden on screen; while a payslip is open,
@@ -917,6 +922,10 @@ button.link.who:hover > span { color: var(--cyan); }
 .slip-info { margin-bottom: 5mm; }
 .slip-info th { width: 19%; background: #f2f6f8; font-weight: 600; font-size: 9pt; color: #333; }
 .slip-info td { width: 31%; }
+.slip-sum { margin-bottom: 5mm; table-layout: fixed; }
+.slip-sum th { background: #f2f6f8; font-weight: 600; font-size: 8.5pt; color: #333; text-align: center; }
+.slip-sum td { text-align: center; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.slip-sum td.net { color: #0c5f82; background: #e6f5fb; }
 .slip-amounts thead th { background: #e6f5fb; color: #0c5f82; font-size: 9pt; text-transform: uppercase; letter-spacing: 0.06em; }
 .slip-amounts .amt { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; width: 17%; }
 .slip-amounts tr.tot td { font-weight: 700; border-top: 1pt solid #444; background: #fafafa; }
