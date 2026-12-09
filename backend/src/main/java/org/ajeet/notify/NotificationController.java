@@ -78,7 +78,7 @@ class NotificationController {
     /**
      * Items waiting on this account, newest first. As a director: everything
      * they can decide; as a manager: their reportees'; as an employee: MBOs on
-     * their turn plus their own requests (leave, punch fix, on duty, overtime)
+     * their turn plus their own requests (leave, punch fix, on field, overtime)
      * decided in the last 7 days and items
      * approved for them to confirm, expenses paid to them and their decided
      * claims. In every role an accountant gets claims to pay, anyone gets
@@ -108,10 +108,10 @@ class NotificationController {
             for (OnDutyService.OnDuty r : onDuty.mine(me))
                 if (r.decidedAt() != null && r.decidedAt() > weekAgo && !r.status().equals("cancelled"))
                     out.add(item("onduty-decided", r.id(),
-                            "On-duty request " + (r.status().equals("rejected") ? "declined" : r.status()),
+                            "On-field request " + (r.status().equals("rejected") ? "declined" : r.status()),
                             range(r.from(), r.to()) + " · " + r.place() + " · by " + r.decidedBy()
                                     + (r.note() == null || r.note().isBlank() ? "" : " - \"" + r.note() + "\""),
-                            "onduty", r.decidedAt()));
+                            "log", r.decidedAt()));
             for (OvertimeService.Claim c : overtime.mine(me))
                 if (c.selfRequested() && c.decidedAt() != null && c.decidedAt() > weekAgo && !c.status().equals("cancelled"))
                     out.add(item("overtime-decided", c.id(),
@@ -160,8 +160,8 @@ class NotificationController {
                     out.add(item("fix", f.id(), "Punch fix · " + f.name(), f.day() + " · " + f.in() + "-" + f.out(), "today", f.createdAt()));
             for (OnDutyService.OnDuty r : director ? onDuty.all() : onDuty.forTeam(me))
                 if (r.status().equals("pending") && inScope.test(r.accountId()))
-                    out.add(item("onduty", r.id(), "On-duty request · " + r.name(),
-                            range(r.from(), r.to()) + " · " + r.place(), "onduty", r.appliedAt()));
+                    out.add(item("onduty", r.id(), "On-field request · " + r.name(),
+                            range(r.from(), r.to()) + " · " + r.place(), "all", r.appliedAt()));
             for (OvertimeService.Claim c : director ? overtime.all() : overtime.forTeam(me))
                 if (c.status().equals("pending") && inScope.test(c.accountId()))
                     out.add(item("overtime", c.id(), "Overtime claim · " + c.name(),

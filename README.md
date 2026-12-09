@@ -185,7 +185,7 @@ Photos are stored in the database and cached by the browser for 24 hours.
 | GET  | `/api/photos/{accountId}` | signed in | binary image data (or 404 if no photo); jpeg, cached 24 h |
 | POST | `/api/photos` | signed in | multipart: `photo` field, under 150 KB; uploads for the current user |
 | DELETE | `/api/photos/{accountId}` | account owner, director | remove a photo |
-| GET  | `/api/attendance/my` | employee | own punches, plus approved fixes and on-duty days (past days; `verifyLabel` "On duty · place") as entries with `addedBy` (the approver) |
+| GET  | `/api/attendance/my` | employee | own punches, plus approved fixes and on-duty days (past days; `verifyLabel` "On field · place") as entries with `addedBy` (the approver) |
 | GET  | `/api/attendance/team[?range=today]` | manager | reportees' punches (+ approved fixes and on-duty days, as above; not for `today`) |
 | GET  | `/api/notifications?as=employee\|manager\|director` | signed in (a role you hold) | items waiting on you in that role: `{kind, id, title, detail, tab, at}` |
 | GET  | `/api/punch-fixes/my` | signed in | own missed-punch requests |
@@ -234,20 +234,23 @@ can't be applied for, approved, or cancelled once approved (the payslip is
 already fixed); rejecting or withdrawing a pending request still works. A
 director reopens the month first (see Payroll).
 
-**On duty (field work):** for work outside the office (a site, a client,
-another city), where there is no device to punch. The employee asks from the
-**On duty** tab, before going or after coming back: dates (up to 31 days), the
-hours each day (full day 09:00–18:00, morning, afternoon or other times), where
-and what the work was. Their reporting manager or a director approves it, or
-declines it with a reason, in **On duty** on their dashboard (the tab shows the
-waiting count); nobody decides their own and the first decision wins. An
+**On field (work outside the office):** for a site, a client or another city,
+where there is no device to punch. It lives in **Punch history** only (the API
+and table keep the name on-duty). The employee asks from the **On field** panel
+under "Missed punches", before going or after coming back: dates (up to 31
+days), the hours each day (full day 09:00–18:00, morning, afternoon or other
+times), where and what the work was. Their reporting manager or a director
+approves it, or declines it with a reason, from the "On field waiting" cards at
+the top of their Punch history (Team punches for a manager; the tab shows the
+waiting count), and finds every request under Punch history → **On field**;
+nobody decides their own and the first decision wins. An
 approved request counts like a punch in at its start and a punch out at its end
 on each working day of the range (Sundays and company holidays are skipped):
 payroll widens the day's span with it, exactly as for a missed-punch fix, so
 office in the morning plus a site in the afternoon still makes a full day. The
-punch history views show those entries as "On duty · place" (past days only),
-My calendar marks the days **OD**, the dashboard lists who is **on duty today**,
-and the "you didn't punch properly" reminder and payroll's missing-punch warning
+punch history views show those entries as "On field · place" (past days only;
+My calendar counts them as worked through the same entries), and the "you
+didn't punch properly" reminder and payroll's missing-punch warning
 skip days covered by a pending or approved request. It uses no leave and isn't
 overtime (a manager can still grant overtime for a long day in the field). One
 open request per person per day. Like leave, it can't be sent, approved or
@@ -429,9 +432,9 @@ Directors can export a month as CSV for the bank or accountant.
 
 **Notifications:** the bell in the header lists what's waiting on you in the
 role you're viewing as — as a director or manager: pending leave, punch fixes,
-on-duty requests, payroll recommendations / proposals and MBOs on your turn, for the people you
+on-field requests, payroll recommendations / proposals and MBOs on your turn, for the people you
 can decide for; as an employee: MBOs on your turn and your own leave / punch
-fixes / on-duty requests decided in the last week, and items approved for them to confirm (or
+fixes / on-field requests decided in the last week, and items approved for them to confirm (or
 declined in the last week). An inventory in-charge also gets pending item
 requests in every role. In every role it also lists your own days with
 a missing punch ("You didn't punch properly"); clicking one opens your

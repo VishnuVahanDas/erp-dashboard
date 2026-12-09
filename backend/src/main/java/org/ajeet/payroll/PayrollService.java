@@ -383,7 +383,7 @@ public class PayrollService {
     private static final Map<String, String[]> KIND_WORDS = Map.of(
             "punch", new String[]{"missed-punch fix", "missed-punch fixes"},
             "overtime", new String[]{"overtime claim", "overtime claims"},
-            "onduty", new String[]{"on-duty request", "on-duty requests"},
+            "onduty", new String[]{"on-field request", "on-field requests"},
             "leave", new String[]{"leave request", "leave requests"},
             "salary", new String[]{"salary", "salaries"});
 

@@ -8,7 +8,7 @@ import { EmployeeMbo, OpsMbo, myTurn } from './mbo.jsx';
 import { EmployeePayslips, OpsPayroll } from './payroll.jsx';
 import { PersonDialog, TeamsView } from './team.jsx';
 import { MyPunchFixes, PunchFixQueue } from './punchfix.jsx';
-import { MyOnDuty, OnDutyToday, OpsOnDuty, pendingOnDuty } from './onduty.jsx';
+import { MyOnField, OnFieldHistory, OnFieldQueue, onFieldFor, pendingOnField } from './onduty.jsx';
 import { WorkCalendar } from './calendar.jsx';
 import { NotificationBell } from './notify.jsx';
 import { EmployeeInventory, OpsInventory } from './inventory.jsx';
@@ -144,9 +144,9 @@ function AgentChip({ agent }) {
   );
 }
 
-/** How a punch was recorded; an approved missed-punch fix says who added it, an on-duty day where it was. */
+/** How a punch was recorded; an approved missed-punch fix says who added it, an on-field day where it was. */
 function ModeTag({ label, addedBy }) {
-  if (addedBy && label?.startsWith('On duty')) return <span className="mode-tag duty" title={`Field work, approved by ${addedBy}`}>{label}</span>;
+  if (addedBy && label?.startsWith('On field')) return <span className="mode-tag duty" title={`Work outside the office, approved by ${addedBy}`}>{label}</span>;
   if (addedBy) return <span className="mode-tag manual" title="Not from the device: an approved missed-punch request">Added by {addedBy} on request</span>;
   const k = (label || '').toLowerCase();
   const cls = k.includes('face') ? 'face' : k.includes('card') ? 'card' : k.includes('finger') ? 'finger' : 'other';
@@ -279,6 +279,7 @@ function EmployeeView({ me, ctx }) {
   const [tab, setTab] = useState(ctx.startTab || 'home');
   const [punches, setPunches] = useState([]);
   const [myFixes, setMyFixes] = useState([]); // own punch-fix requests, from MyPunchFixes
+  const [myField, setMyField] = useState([]); // own on-field requests, from MyOnField
   const [error, setError] = useState(null);
   const linked = me.enrollNumber != null;
   // latest live request per day (the list is newest first), for the Note column
@@ -332,7 +333,6 @@ function EmployeeView({ me, ctx }) {
              { key: 'home', label: 'My dashboard', icon: 'radar' },
              { key: 'log', label: 'Punch history', icon: 'log' },
              { key: 'leave', label: 'Leave', icon: 'calendar' },
-             { key: 'onduty', label: 'On duty', icon: 'pin' },
              { key: 'mbo', label: 'Objectives', icon: 'chat', count: mboWaiting },
              { key: 'payslips', label: 'Payslips', icon: 'money' },
              { key: 'inventory', label: 'Inventory', icon: 'box' },
@@ -340,13 +340,12 @@ function EmployeeView({ me, ctx }) {
              { key: 'issues', label: 'Issues', icon: 'chat' },
              { key: 'org', label: 'Org chart', icon: 'org' },
            ]}
-           subtitle={{ home: greeting(), leave: 'Leave tracking', onduty: 'Field work outside the office', mbo: 'Weekly objectives & conversations', payslips: 'Payroll', inventory: 'Items & assets', org: 'Who reports to whom' }[tab] || 'Personal history'}
-           title={{ home: name, leave: 'My leave', onduty: 'On duty', mbo: 'My objectives', payslips: 'My payslips', inventory: 'Inventory', org: 'Org chart' }[tab] || 'My punch history'}>
+           subtitle={{ home: greeting(), leave: 'Leave tracking', mbo: 'Weekly objectives & conversations', payslips: 'Payroll', inventory: 'Items & assets', org: 'Who reports to whom' }[tab] || 'Personal history'}
+           title={{ home: name, leave: 'My leave', mbo: 'My objectives', payslips: 'My payslips', inventory: 'Inventory', org: 'Org chart' }[tab] || 'My punch history'}>
       <Toasts error={error} onClose={() => setError(null)} />
 
       {tab === 'home' && <LeaveBalance me={me} />}
       {tab === 'leave' && <EmployeeLeave me={me} />}
-      {tab === 'onduty' && <MyOnDuty me={me} />}
       {tab === 'mbo' && <EmployeeMbo me={me} threads={mbos} reload={loadMbo} />}
       {tab === 'payslips' && <EmployeePayslips me={me} />}
       {tab === 'inventory' && <EmployeeInventory me={me} />}
@@ -417,6 +416,7 @@ function EmployeeView({ me, ctx }) {
       {tab === 'home' && <WorkCalendar me={me} days={days} linked={linked} />}
 
       {tab === 'log' && <MyPunchFixes me={me} onLoaded={setMyFixes} />}
+      {tab === 'log' && <MyOnField me={me} onLoaded={setMyField} />}
 
       {linked && tab === 'log' && (
         <section className="panel">
@@ -429,6 +429,7 @@ function EmployeeView({ me, ctx }) {
                     const added = list.filter((p) => p.addedBy);
                     const incomplete = list.length % 2 === 1 && d !== todayStr();
                     const fix = fixByDay[d];
+                    const field = onFieldFor(myField, d);
                     return (
                       <tr key={d} className={added.length ? 'manual-row' : ''}>
                         <td className="strong">{new Date(d).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' })}</td>
@@ -441,7 +442,9 @@ function EmployeeView({ me, ctx }) {
                           : incomplete ? <span className="pay-flag">missing punch</span> : <span className="dim">—</span>}
                           {fix?.status === 'approved' && fix.decisionNote && <small className="sub">“{fix.decisionNote}”</small>}
                           {fix?.status === 'rejected' && <small className="sub">declined by {fix.decidedBy || '—'}{fix.decisionNote ? ` — “${fix.decisionNote}”` : ''}</small>}
-                          {fix?.status === 'pending' && <small className="sub">fix requested · waiting for approval</small>}</td>
+                          {fix?.status === 'pending' && <small className="sub">fix requested · waiting for approval</small>}
+                          {field?.status === 'pending' && <small className="sub">on field requested · waiting for approval</small>}
+                          {field?.status === 'rejected' && <small className="sub">on field declined by {field.decidedBy || '—'}{field.note ? ` — “${field.note}”` : ''}</small>}</td>
                       </tr>
                     );
                   })}
@@ -754,7 +757,9 @@ function OpsView({ me, ctx, scope }) {
     catch (e) { setError(e.message); }
   }, [me.token]);
 
+  // on-field requests (API: /api/on-duty), shown in Punch history next to the punches
   const [onDuty, setOnDuty] = useState([]);
+  const [punchView, setPunchView] = useState('punches'); // Punch history: 'punches' | 'field'
   const loadOnDuty = useCallback(async () => {
     try { setOnDuty((await call('GET', isDirector ? '/api/on-duty/all' : '/api/on-duty/team', null, me.token)).requests || []); }
     catch (e) { setError(e.message); }
@@ -842,7 +847,6 @@ function OpsView({ me, ctx, scope }) {
     all: [isDirector ? 'Punch history' : 'Team punches', isDirector ? 'All punches' : 'Your reportees'],
     people: [peopleLabel, isDirector ? 'Roles & reporting' : 'People who report to you'],
     leave: ['Leave requests', isDirector ? 'Everyone · LTS' : 'Your team · LTS'],
-    onduty: ['On duty', isDirector ? 'Everyone · field work outside the office' : 'Your team · field work outside the office'],
     mbo: ['Objectives', isDirector ? 'Everyone · weekly objectives & conversations' : 'Your team · weekly objectives & conversations'],
     payroll: ['Payroll', isDirector ? 'Salaries, holidays & monthly runs' : 'Your team · finalized months'],
     inventory: ['Inventory', isDirector ? 'Everyone · who asked and received' : 'Your team · who asked and received'],
@@ -868,10 +872,9 @@ function OpsView({ me, ctx, scope }) {
            title={titles[tab][0]} subtitle={titles[tab][1]}
            nav={[
              { key: 'today', label: isDirector ? 'Dashboard' : 'Team today', icon: 'radar' },
-             { key: 'all', label: isDirector ? 'Punch history' : 'Team punches', icon: 'log' },
+             { key: 'all', label: isDirector ? 'Punch history' : 'Team punches', icon: 'log', count: pendingOnField(onDuty, me) },
              { key: 'people', label: peopleLabel, icon: 'crew', count: isDirector ? 0 : headcount },
              { key: 'leave', label: 'Leave requests', icon: 'calendar', count: pendingLeave },
-             { key: 'onduty', label: 'On duty', icon: 'pin', count: pendingOnDuty(onDuty, me) },
              { key: 'mbo', label: 'Objectives', icon: 'chat', count: mboWaiting },
              { key: 'payroll', label: 'Payroll', icon: 'money' },
              { key: 'inventory', label: 'Inventory', icon: 'box' },
@@ -904,7 +907,6 @@ function OpsView({ me, ctx, scope }) {
         </div>
 
         <PunchFixQueue me={me} fixes={fixes} reload={loadFixes} />
-        <OnDutyToday requests={onDuty} onOpen={() => setTab('onduty')} />
         {isDirector && <DashboardLeave me={me} requests={leaves} balanceOf={leaveBalanceOf} reload={loadLeave} onOpenAll={() => setTab('leave')} />}
 
         <div className="grid-2 wide-left">
@@ -947,7 +949,16 @@ function OpsView({ me, ctx, scope }) {
         </section>
       </>)}
 
+      {tab === 'all' && <OnFieldQueue me={me} requests={onDuty} reload={loadOnDuty} />}
       {tab === 'all' && (
+        <div className="role-picks pay-sections">
+          {[['punches', 'Punches'], ['field', `On field${onDuty.length ? ` (${onDuty.length})` : ''}`]].map(([k, label]) => (
+            <button key={k} className={`role-pick ${punchView === k ? 'on' : ''}`} onClick={() => setPunchView(k)}>{label}</button>
+          ))}
+        </div>
+      )}
+      {tab === 'all' && punchView === 'field' && <OnFieldHistory me={me} isDirector={isDirector} requests={onDuty} reload={loadOnDuty} />}
+      {tab === 'all' && punchView === 'punches' && (
         <section className="panel">
           <div className="toolbar">
             <label className="search"><Icon name="search" /><input placeholder="Search crew name or ID…" value={q} onChange={(e) => setQ(e.target.value)} /></label>
@@ -1015,7 +1026,6 @@ function OpsView({ me, ctx, scope }) {
                                 onEdit={isDirector ? () => { setEditing(viewing); setViewing(null); } : undefined} />}
 
       {tab === 'leave' && <OpsLeave me={me} isDirector={isDirector} requests={leaves} balanceOf={leaveBalanceOf} reload={loadLeave} />}
-      {tab === 'onduty' && <OpsOnDuty me={me} isDirector={isDirector} requests={onDuty} reload={loadOnDuty} />}
       {tab === 'mbo' && <OpsMbo me={me} isDirector={isDirector} threads={mbos} people={people} reload={loadMbo} />}
       {tab === 'payroll' && <OpsPayroll me={me} isDirector={isDirector} people={people} />}
       {tab === 'inventory' && <OpsInventory me={me} isDirector={isDirector} people={people} />}

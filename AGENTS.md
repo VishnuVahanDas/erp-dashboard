@@ -35,7 +35,7 @@ backend/   Java 25, Spring Boot 4.1 (webmvc, jdbc, actuator), Maven wrapper
                                  creates the shared users/punches tables, before every other repository)
     attendance/PunchFix{Controller,Service,Repository}  /punch-fixes/* missed-punch requests (own table; never
                                  writes punches); approvedPunches feeds the attendance views
-    onduty/OnDuty{Controller,Service,Repository}  /on-duty/* field work outside the office (own table; never
+    onduty/OnDuty{Controller,Service,Repository}  /on-duty/* field work outside the office, "On field" in the UI (own table; never
                                  writes punches): an approved request is an in at its start and an out at its
                                  end on each working day; approvedPunches feeds the attendance views (past
                                  days), PayrollRepository.mergeApprovedOnDuty widens payroll's day span
@@ -78,8 +78,8 @@ frontend/  React 19 + Vite 6, plain JSX, no router or state library
   src/assets/vyom-logo.png  company logo for documents (from the letterhead; replace with the original file)
   src/team.jsx   People → Teams view and the person details dialog
   src/punchfix.jsx  missed-punch requests + incomplete-day list (employee) and approval queue (dashboard)
-  src/onduty.jsx  On duty tab: request field work + own list (employee), decision queue + history (manager /
-                 director), "On duty today" card on the dashboard
+  src/onduty.jsx  "On field" (UI name of on-duty), in Punch history only: request + own list under Missed
+                 punches (employee); waiting cards + a Punches | On field switch (manager / director)
   src/overtime.jsx  overtime claims (employee, in Payslips) and Payroll → Overtime (approve / decline / grant)
   src/inventory.jsx  Inventory tab: own requests + confirm receipt (employee), in-charge desk (requests,
                  items & stock), read-only history (director / manager), in-charge list (director)
@@ -90,7 +90,7 @@ frontend/  React 19 + Vite 6, plain JSX, no router or state library
                  accountants list (director)
   src/issues.jsx    Issues tab, scope = dashboard: open issues first, register, status + comment history
   src/notify.jsx   notifications bell (GET /api/notifications)
-  src/calendar.jsx  My calendar on the employee's My dashboard: holidays, leave, on duty and attendance per day;
+  src/calendar.jsx  My calendar on the employee's My dashboard: holidays, leave and attendance per day;
                  its day rules copy PayrollRules (SHIFT_MIN, HALF_DAY_REQUIRED_MIN, GRACE_MIN), so change both together
   src/ui.jsx     shared components (Modal, Stat, Icon...) and date/time helpers
   src/App.css    all styles

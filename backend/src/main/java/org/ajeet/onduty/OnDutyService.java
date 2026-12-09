@@ -18,7 +18,8 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * On-duty requests: field work outside the office. "I worked at <place> from <date> to <date>,
+ * On-duty requests, called "On field" on screen (asked for and decided in Punch history): work
+ * outside the office. "I worked at <place> from <date> to <date>,
  * <start>-<end> each day, for <purpose>." The employee asks before or after the visit; any of
  * their reporting managers, or any director, approves or declines it (declining needs a reason).
  * Nobody decides their own request, and the first decision wins.
@@ -43,8 +44,8 @@ import java.util.Set;
 @Service
 public class OnDutyService {
 
-    /** verifyLabel of an approved request in the punch history views ("On duty · <place>"). */
-    public static final String LABEL = "On duty";
+    /** verifyLabel of an approved request in the punch history views ("On field · <place>"). */
+    public static final String LABEL = "On field";
     static final int MAX_DAYS = 31;
     private static final int MAX_SPAN_MIN = 16 * 60;
     private static final int MAX_PLACE = 200;
@@ -117,7 +118,7 @@ public class OnDutyService {
         List<OnDutyRepository.Booked> clash = repo.bookedBetween(who.id(), from, to);
         if (!clash.isEmpty()) {
             OnDutyRepository.Booked b = clash.get(0);
-            throw new IllegalArgumentException("overlaps your " + b.status() + " on-duty request for " + range(b.from(), b.to()));
+            throw new IllegalArgumentException("overlaps your " + b.status() + " on-field request for " + range(b.from(), b.to()));
         }
         return repo.insert(who.id(), from, to, start, end, days, place, purpose);
     }
@@ -126,7 +127,7 @@ public class OnDutyService {
     @Transactional(rollbackFor = Exception.class)
     public void decide(AuthService.Account who, long id, boolean approve, String note) {
         OnDuty r = require(id);
-        if (r.accountId() == who.id()) throw new Forbidden("you can't decide your own on-duty request");
+        if (r.accountId() == who.id()) throw new Forbidden("you can't decide your own on-field request");
         if (!canManage(who, r.accountId()))
             throw new Forbidden("only their reporting manager or a director can decide this request");
         String n = note == null ? "" : note.trim();
@@ -177,7 +178,7 @@ public class OnDutyService {
     private void requireOpenPayroll(LocalDate from, LocalDate to) {
         String locked = repo.lockedPayroll(from, to);
         if (locked != null)
-            throw new IllegalArgumentException("payroll for " + locked + " - on-duty days in that month can't change; ask a director");
+            throw new IllegalArgumentException("payroll for " + locked + " - on-field days in that month can't change; ask a director");
     }
 
     private boolean canManage(AuthService.Account who, long employeeId) {
@@ -188,7 +189,7 @@ public class OnDutyService {
 
     private OnDuty require(long id) {
         List<OnDuty> l = repo.requests("o.id = ?", id);
-        if (l.isEmpty()) throw new IllegalArgumentException("on-duty request not found");
+        if (l.isEmpty()) throw new IllegalArgumentException("on-field request not found");
         return l.get(0);
     }
 

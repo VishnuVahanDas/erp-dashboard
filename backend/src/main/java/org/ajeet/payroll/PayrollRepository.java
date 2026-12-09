@@ -422,7 +422,7 @@ class PayrollRepository {
     }
 
     /**
-     * Widens each working day's span with approved on-duty requests (field work counts like a punch
+     * Widens each working day's span with approved on-duty ("On field") requests (field work counts like a punch
      * in at its start and out at its end; Sundays and holidays are skipped, they need no span) and
      * adds a note for the breakdown to notes. on_duty_requests may not exist on an older database.
      */
@@ -442,7 +442,7 @@ class PayrollRepository {
                     LocalDate day = rs.getDate(1).toLocalDate();
                     LocalDateTime in = day.atTime(rs.getTime(2).toLocalTime()), out = day.atTime(rs.getTime(3).toLocalTime());
                     spans.put(day, PayrollRules.widen(spans.get(day), in, out));
-                    notes.merge(day, "on duty at " + rs.getString(4) + " " + rs.getTime(2).toString().substring(0, 5) + "-"
+                    notes.merge(day, "on field at " + rs.getString(4) + " " + rs.getTime(2).toString().substring(0, 5) + "-"
                             + rs.getTime(3).toString().substring(0, 5) + " (approved by " + rs.getString(5) + ")",
                             (a, b) -> a + ", " + b);
                 });

@@ -1,4 +1,4 @@
-/* My calendar — one month of the employee's own days: holidays, leave, on duty and attendance. */
+/* My calendar — one month of the employee's own days: holidays, leave and attendance. */
 
 import { useEffect, useMemo, useState } from 'react';
 import { Modal, call, fmtDuration, hhmm, minutesBetween, todayStr } from './ui.jsx';
@@ -6,8 +6,8 @@ import { CATS, HALF, isShort, useHolidays } from './leave.jsx';
 
 // Mirrors PayrollRules: a working day needs an 8:30 h first-to-last span (10 minutes of grace);
 // approved leave lowers it (half-day: 4 h left; late/early of X h: 8:30 h - X h; full day: nothing).
-// Approved on-duty days arrive in `days` as an in and an out (past days, from /api/attendance/my), so they
-// widen the span the same way payroll does.
+// Approved on-field days arrive in `days` as an in and an out (past days, from /api/attendance/my), so they
+// widen the span the same way payroll does. The requests themselves are shown in Punch history only.
 const SHIFT_MIN = 8 * 60 + 30;
 const HALF_DAY_REQUIRED_MIN = 4 * 60;
 const GRACE_MIN = 10;
@@ -28,7 +28,6 @@ const KIND = {
   missing: { label: 'Missing punch', pill: 'warn' },
   absent: { label: 'Absent', pill: 'bad' },
   leave: { label: 'On leave', pill: 'live' },
-  duty: { label: 'On duty', pill: 'live' },
   holiday: { label: 'Holiday', pill: 'idle' },
   sunday: { label: 'Sunday', pill: 'idle' },
   today: { label: 'Today', pill: 'live' },
@@ -47,10 +46,11 @@ function coveredMin(r) {
 const leaveDays = (r) => (!r.halfDay ? 1 : isShort(r.halfDay) ? r.hours / 8 : 0.5);
 
 const leaveText = (r) => `${CATS[r.category].label} leave${r.halfDay ? ` · ${HALF[r.halfDay]}${isShort(r.halfDay) ? ` ${r.hours} h` : ''}` : ''}`;
-const dutyText = (r) => `On duty at ${r.place} · ${r.start}–${r.end}`;
+/** An entry from an approved on-field request (verifyLabel "On field · place"), not from the device. */
+const isField = (p) => p.addedBy && p.verifyLabel?.startsWith('On field');
 
 /** Everything the calendar knows about one day. since: the first day with any punch. */
-function describe(d, { today, days, requests, duties, holidays, linked, since }) {
+function describe(d, { today, days, requests, holidays, linked, since }) {
   const list = days[d] || [];
   const covering = requests.filter((r) => r.from <= d && r.to >= d);
   const approved = covering.filter((r) => r.status === 'approved');
@@ -59,25 +59,20 @@ function describe(d, { today, days, requests, duties, holidays, linked, since })
   const span = list.length > 1 ? minutesBetween(list[0].time, list[list.length - 1].time) : 0;
   const required = Math.max(0, SHIFT_MIN - Math.min(SHIFT_MIN, approved.reduce((s, r) => s + coveredMin(r), 0)));
   const off = isSunday(d) || !!holiday;
-  // on-duty requests skip Sundays and holidays (OnDutyService.workingDays)
-  const duty = off ? [] : duties.filter((r) => r.from <= d && r.to >= d && (r.status === 'approved' || r.status === 'pending'));
-  const dutyOk = duty.some((r) => r.status === 'approved');
 
   let kind;
   if (isSunday(d)) kind = 'sunday';
   else if (holiday) kind = 'holiday';
   else if (required === 0) kind = 'leave';
-  // ahead of time (or without a device log) an approved request is all there is to show
-  else if (dutyOk && (d >= today || !linked)) kind = 'duty';
   else if (d > today) kind = 'future';
   else if (d === today) kind = 'today';
   else if (!linked || !since || d < since) kind = 'none';
   else if (!list.length) kind = 'absent';
-  // an odd count is fine when the field work supplied the other punch
-  else if (list.length % 2 === 1 && !dutyOk) kind = 'missing';
+  // an odd count is fine when on-field work supplied the other punch
+  else if (list.length % 2 === 1 && !list.some(isField)) kind = 'missing';
   else kind = required - span > GRACE_MIN ? 'short' : 'present';
 
-  return { d, kind, list, span, required, approved, pending, duty, holiday, off, onBase: d === today && list.length % 2 === 1 };
+  return { d, kind, list, span, required, approved, pending, holiday, off, onBase: d === today && list.length % 2 === 1 };
 }
 
 /* -------------------------------------------------------------- calendar */
@@ -90,17 +85,15 @@ export function WorkCalendar({ me, days, linked }) {
   const [month, setMonth] = useState(() => todayStr().slice(0, 7)); // yyyy-MM
   const [open, setOpen] = useState(null); // yyyy-MM-dd of the day dialog
   const [requests, setRequests] = useState([]);
-  const [duties, setDuties] = useState([]);
   const holidays = useHolidays(me);
   const today = todayStr();
 
   useEffect(() => {
     call('GET', '/api/leave/my', null, me.token).then((d) => setRequests(d.requests || [])).catch(() => {});
-    call('GET', '/api/on-duty/my', null, me.token).then((d) => setDuties(d.requests || [])).catch(() => {});
   }, [me.token]);
 
   const since = useMemo(() => Object.keys(days).sort()[0] || null, [days]);
-  const ctx = { today, days, requests, duties, holidays, linked, since };
+  const ctx = { today, days, requests, holidays, linked, since };
 
   const first = `${month}-01`;
   const lead = (parse(first).getUTCDay() + 6) % 7; // Monday-first grid
@@ -115,7 +108,6 @@ export function WorkCalendar({ me, days, linked }) {
     worked: info.filter((x) => x.list.length > 0 && x.kind !== 'today').length,
     leave: num(info.filter((x) => !x.off).reduce((s, x) => s + Math.min(1, x.approved.reduce((t, r) => t + leaveDays(r), 0)), 0)),
     holidays: count('holiday'),
-    duty: info.filter((x) => x.duty.some((r) => r.status === 'approved')).length,
     absent: count('absent'),
     flagged: count('short') + count('missing'),
     minutes: info.reduce((s, x) => s + (x.kind === 'today' ? 0 : x.span), 0),
@@ -144,7 +136,6 @@ export function WorkCalendar({ me, days, linked }) {
           {linked && <span title={`Average first-to-last span over ${spanDays} day(s) with an in and an out`}><b>{fmtDuration(sum.avg)}</b>avg / day</span>}
           <span><b>{sum.leave}</b>leave day{sum.leave === 1 ? '' : 's'}</span>
           <span><b>{sum.holidays}</b>holiday{sum.holidays === 1 ? '' : 's'}</span>
-          {sum.duty > 0 && <span><b>{sum.duty}</b>on duty</span>}
           {linked && <span className={sum.absent ? 'bad' : ''}><b>{sum.absent}</b>absent</span>}
           {linked && <span className={sum.flagged ? 'warn' : ''}><b>{sum.flagged}</b>short / missing punch</span>}
         </div>
@@ -162,7 +153,6 @@ export function WorkCalendar({ me, days, linked }) {
           <span><i className="sw personal approved" />Personal leave</span>
           <span><i className="sw sick approved" />Sick leave</span>
           <span><i className="sw personal pending" />Leave pending</span>
-          <span><i className="sw duty" />On duty</span>
           <span><i className="sw holiday" />Holiday</span>
           <span><i className="sw sun" />Sunday</span>
         </div>
@@ -183,9 +173,7 @@ function DayCell({ x, isToday, onOpen }) {
   const cls = ['cal-day', x.kind, isSunday(x.d) && 'sun', isToday && 'today', leaveCls].filter(Boolean).join(' ');
   const tip = [fmtLong(x.d), KIND[x.kind].label, x.holiday,
     ...x.approved.map(leaveText), ...x.pending.map((r) => `${leaveText(r)} (pending)`),
-    ...x.duty.map((r) => `${dutyText(r)}${r.status === 'pending' ? ' (pending)' : ''}`),
     x.list.length > 1 && `${hhmm(x.list[0].time)}–${hhmm(x.list[x.list.length - 1].time)}`].filter(Boolean).join('\n');
-  const dutyOk = x.duty.some((r) => r.status === 'approved');
 
   let mark = null;
   if (x.holiday) mark = <em className="hol">{x.holiday}</em>;
@@ -199,7 +187,6 @@ function DayCell({ x, isToday, onOpen }) {
       <span>{+x.d.slice(8)}</span>
       <div className="wcal-foot">
         {!x.off && lv && <em className="lv">{CATS[lv.category].short}{lv.halfDay ? (isShort(lv.halfDay) ? ` ${lv.hours}h` : '½') : ''}{x.approved.length ? '' : '?'}</em>}
-        {x.duty.length > 0 && <em className="od" title="On duty">OD{dutyOk ? '' : '?'}</em>}
         {mark}
       </div>
     </button>
@@ -218,7 +205,6 @@ function DayDialog({ x, onClose }) {
     missing: 'Only one punch for this day: the check-out (or check-in) is missing. Request a fix from Punch history.',
     absent: 'A working day with no punches and no approved leave.',
     leave: 'Covered by approved leave.',
-    duty: 'Approved field work: counts as a punch in at its start and out at its end.',
     holiday: 'Company holiday, a paid day off.',
     sunday: 'Weekly off.',
     today: x.onBase ? 'You are on base right now.' : worked ? 'Signed out for now.' : 'No punch yet today.',
@@ -245,19 +231,7 @@ function DayDialog({ x, onClose }) {
           </div>
         ))}
 
-        {x.duty.map((r) => (
-          <div key={`od${r.id}`} className="wcal-row">
-            <span className="cat-tag duty">On duty</span>
-            <div>
-              <b>{r.place} · {r.start}–{r.end}</b>
-              <span className={`pill ${r.status === 'approved' ? 'live' : 'warn'}`}>{r.status}</span>
-              {r.purpose && <small className="sub">“{r.purpose}”</small>}
-              {r.decidedBy && <small className="sub">approved by {r.decidedBy}{r.note ? ` — “${r.note}”` : ''}</small>}
-            </div>
-          </div>
-        ))}
-
-        {(worked || !x.off) && x.kind !== 'future' && x.kind !== 'none' && !(x.kind === 'duty' && !worked) && (
+        {(worked || !x.off) && x.kind !== 'future' && x.kind !== 'none' && (
           <div className="duty-facts">
             <div><span>First in</span><b>{worked ? hhmm(x.list[0].time) : '--:--'}</b></div>
             <div><span>Last out</span><b>{x.list.length > 1 ? hhmm(x.list[x.list.length - 1].time) : '--:--'}</b></div>
@@ -273,7 +247,7 @@ function DayDialog({ x, onClose }) {
                 <b className="mono">{hhmm(p.time)}</b>
                 <span>{i % 2 === 0 ? 'Checked in' : 'Checked out'}</span>
                 <small className="dim">{p.addedBy
-                  ? (p.verifyLabel?.startsWith('On duty') ? `${p.verifyLabel} (approved by ${p.addedBy})` : `added by ${p.addedBy} on request`)
+                  ? (isField(p) ? `${p.verifyLabel} (approved by ${p.addedBy})` : `added by ${p.addedBy} on request`)
                   : p.verifyLabel || ''}</small>
               </li>
             ))}
