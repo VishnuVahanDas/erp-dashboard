@@ -30,7 +30,7 @@ web-dashboard/
 │       ├── payroll/Payroll{Controller,Service,Repository}.java  salaries, holidays, monthly payroll runs, payslips
 │       ├── payroll/PayrollRules.java       the pay rules (no database; unit-tested)
 │       ├── overtime/Overtime{Controller,Service,Repository}.java  overtime claims and approvals (quarter-day tiers)
-│       ├── inventory/Inventory{Controller,Service,Repository}.java  items, stock, item requests, in-charges
+│       ├── inventory/Inventory{Controller,Service,Repository}.java  items, stock, item requests, returns, in-charges
 │       ├── expense/Expense{Controller,Service,Repository}.java  expense claims, receipts, accountants, receiver
 │       ├── issue/Issue{Controller,Service,Repository}.java  issues / complaints and their status history
 │       └── photo/Photo{Controller,Service,Repository}.java  employee profile photos (100 KB max per person)
@@ -337,6 +337,7 @@ browser from the threads the tab already loads; there is no extra API.
 | GET  | `/api/payroll/runs/{yyyy-MM}/{accountId}/days` | director, the employee, their manager | day-by-day breakdown (finalized months for non-directors) |
 | POST | `/api/payroll/runs/{yyyy-MM}/generate` | director | (re)builds a draft month; corrections are kept |
 | POST | `/api/payroll/runs/{yyyy-MM}/{accountId}/correction` | director | `{hours, note}` ± missed hours, draft only; note required |
+| POST | `/api/payroll/runs/{yyyy-MM}/{accountId}/deductions` | director | `{bonus, pf, miscellaneous}` (each ≥ 0), draft only; recomputes net |
 | GET  | `/api/payroll/runs/{yyyy-MM}/checks` | director | before finalizing: `pending` requests (`{kind: punch\|overtime\|onduty\|leave, id, accountId, name, from, to, detail}`), `changed` (decisions since the draft was generated, kind → count), `missingPunches` (`{accountId, name, day, punches}`, warning only) and the month's `history` (`{action: finalized\|reopened\|paid, by, note, at}`, newest first) |
 | POST | `/api/payroll/runs/{yyyy-MM}/finalize`, `/paid` | director | draft → finalized (locked) → paid `{paidOn?}`; finalize is refused (400) while `checks` shows anything `pending` or `changed` |
 | POST | `/api/payroll/runs/{yyyy-MM}/reopen` | director | `{reason}` required: finalized → draft; refused for a paid month |
@@ -368,7 +369,12 @@ rounded up to the next half hour. Sundays and holidays are paid. While a month
 is running, only days up to yesterday count. Someone whose first salary row
 starts mid-month is paid from that date. The director can add a ± hours
 correction with a note (forgotten punch, unlinked account) before finalizing;
-a finalized month can't change. Net pay = gross − cut + overtime pay.
+a finalized month can't change. On a draft month the director can also add a
+**bonus**, **PF** and **miscellaneous** deduction per person (Payroll → the
+month → **Deductions**). Net pay = max(0, gross − cut − PF − miscellaneous) +
+overtime pay + bonus (`PayrollRules.net`). Regenerating the month keeps the
+corrections, bonus, PF and miscellaneous already entered. The payslip shows
+them when above 0, and CTC = basic + HRA + other allowance + bonus.
 
 **Finalizing and reopening:** a month can only be finalized once nothing for
 it is waiting: no pending missed-punch fix, overtime claim, on-duty request or
@@ -485,6 +491,9 @@ zero.
 | GET  | `/api/inventory/incharges` | director | `{incharges}` |
 | POST | `/api/inventory/incharges` | director | `{accountId}` (an active account) |
 | DELETE | `/api/inventory/incharges/{accountId}` | director | removes them from the list |
+| POST | `/api/inventory/returns` | requester | `{requestId, reason?}`: hand back a delivered item |
+| GET  | `/api/inventory/returns` | in-charge | returns waiting for inspection |
+| POST | `/api/inventory/returns/{id}/inspect` | in-charge | `{condition: good \| damaged, note?}`: good puts the stock back, damaged writes it off |
 
 **Expenses:** anyone signed in claims money back on the **Expenses** tab: type,
 remark (project / tag), amount, the **receiver** (the person to be paid, you by
@@ -593,7 +602,7 @@ can start first. If you change one, change the other repo too.
 | `on_duty_requests` — field work outside the office (never written to `punches`) | dashboard | dashboard |
 | `payroll_salaries`, `payroll_recommendations`, `payroll_holidays`, `payroll_runs`, `payroll_lines`, `payroll_run_events` (reads `punches`, `leave_requests`, `punch_fixes`, `on_duty_requests`, `overtime_claims`) | dashboard | dashboard |
 | `overtime_claims` — overtime claims and approvals (reads `punches`, `punch_fixes`) | dashboard | dashboard |
-| `inventory_incharges`, `inventory_items`, `inventory_requests` — items, stock and item requests | dashboard | dashboard |
+| `inventory_incharges`, `inventory_items`, `inventory_requests`, `inventory_returns` — items, stock, item requests and returns | dashboard | dashboard |
 | `expense_accountants`, `expense_requests`, `expense_attachments` — expense claims, receipts and who pays them | dashboard | dashboard |
 | `issues`, `issue_comments` — issues and their status history | dashboard | dashboard |
 

@@ -59,19 +59,27 @@ export function PayslipDocument({ p, enrollNumber, employeeCode, generatedOn = n
   const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
   const prorated = p.gross < p.fullGross;
   const correction = Number(p.correctionHours) || 0;
+  const bonus = Number(p.bonus) || 0;
+  const pf = Number(p.pf) || 0;
+  const miscellaneous = Number(p.miscellaneous) || 0;
+  const ctc = p.basic + p.hra + p.otherAllowance + bonus;
 
   const earnings = [
     ['Basic', p.basic],
     ['House rent allowance (HRA)', p.hra],
     ['Other allowance', p.otherAllowance],
+    ...(bonus > 0 ? [['Bonus', bonus]] : []),
     ...(prorated ? [['Joined mid-month (not payable)', -(p.fullGross - p.gross)]] : []),
     ...(p.overtimePay > 0 ? [[`Overtime · ${days(p.overtimeDays)} × ${money(p.dayRate)}`, p.overtimePay]] : []),
   ];
   const deductions = [
     [`Attendance · ${hrs(Math.max(0, p.missedHours + correction))} × ${money(p.hourRate)}`, p.cut],
+    ...(pf > 0 ? [['Provident Fund (PF)', pf]] : []),
+    ...(miscellaneous > 0 ? [['Miscellaneous', miscellaneous]] : []),
   ];
   const rows = Math.max(earnings.length, deductions.length);
-  const totalEarnings = p.gross + (p.overtimePay || 0);
+  const totalEarnings = p.gross + (p.overtimePay || 0) + bonus;
+  const totalDeductions = p.cut + pf + miscellaneous;
 
   return (
     <article className="slip">
@@ -118,7 +126,11 @@ export function PayslipDocument({ p, enrollNumber, employeeCode, generatedOn = n
           ))}
           <tr className="tot">
             <td>Total earnings</td><td className="amt">{money(totalEarnings)}</td>
-            <td>Total deductions</td><td className="amt">{money(p.cut)}</td>
+            <td>Total deductions</td><td className="amt">{money(totalDeductions)}</td>
+          </tr>
+          <tr>
+            <td><small className="dim">Cost to Company (CTC)</small></td><td className="amt"><small className="dim">{money(ctc)}</small></td>
+            <td></td><td className="amt"></td>
           </tr>
         </tbody>
       </table>
@@ -126,9 +138,9 @@ export function PayslipDocument({ p, enrollNumber, employeeCode, generatedOn = n
       <div className="slip-net">
         <div>
           <span>Net pay</span>
-          <small>{rupeesInWords(p.net)}</small>
+          <small>{rupeesInWords(totalEarnings - totalDeductions)}</small>
         </div>
-        <b>{money(p.net)}</b>
+        <b>{money(totalEarnings - totalDeductions)}</b>
       </div>
 
       <div className="slip-notes">

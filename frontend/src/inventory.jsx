@@ -77,6 +77,81 @@ function RequestDialog({ me, items, onClose, onDone }) {
   );
 }
 
+/** Employee requests return for a delivered item. */
+function ReturnDialog({ me, request: r, onClose, onDone }) {
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true); setError(null);
+    try {
+      await call('POST', `/api/inventory/returns`, { requestId: r.id, reason }, me.token);
+      onDone(`Return request submitted for ${r.item}`);
+    } catch (err) { setError(err.message); setBusy(false); }
+  };
+
+  return (
+    <Modal title="Return item" eyebrow={r.name} onClose={onClose}>
+      <form className="person-form" onSubmit={submit}>
+        <div className="leave-sum"><Icon name="box" /><span><b>{what(r)}</b></span></div>
+        <label className="field"><span>Why are you returning it?</span>
+          <textarea rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus
+                    placeholder="e.g. Not needed for the project, damaged, or other reason." />
+        </label>
+        <small className="dim">The in-charge will inspect the item and decide if it should be returned to stock or discarded.</small>
+        {error && <div className="inline err">{error}</div>}
+        <div className="modal-actions">
+          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+          <button className="btn primary" disabled={busy}>{busy ? 'Submitting…' : 'Request return'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/** In-charge: inspect return and mark condition. */
+function ReturnInspectionDialog({ me, ret, onClose, onDone }) {
+  const [condition, setCondition] = useState('good');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true); setError(null);
+    try {
+      await call('POST', `/api/inventory/returns/${ret.id}/inspect`, { condition, note }, me.token);
+      onDone(`Return inspected for ${ret.item} — marked as ${condition}`);
+    } catch (err) { setError(err.message); setBusy(false); }
+  };
+
+  return (
+    <Modal title="Inspect return" eyebrow={ret.name} onClose={onClose}>
+      <form className="person-form" onSubmit={submit}>
+        <div className="leave-sum"><Icon name="box" /><span><b>{ret.quantity} × {ret.item}</b></span></div>
+        <small className="dim">Returned by {ret.name}. Reason: “{ret.reason}”</small>
+        <label className="field"><span>Condition</span>
+          <select value={condition} onChange={(e) => setCondition(e.target.value)}>
+            <option value="good">Good — restore to stock</option>
+            <option value="damaged">Damaged — discard</option>
+          </select>
+        </label>
+        <label className="field"><span>Inspection note (optional)</span>
+          <textarea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} autoFocus
+                    placeholder="e.g. Item is damaged on the left side." />
+        </label>
+        {error && <div className="inline err">{error}</div>}
+        <div className="modal-actions">
+          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+          <button className="btn primary" disabled={busy}>{busy ? 'Inspecting…' : 'Mark & complete'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 /** In-charge: approve or decline one request. */
 function DecideDialog({ me, mode, request: r, stock, onClose, onDone }) {
   const [note, setNote] = useState('');
@@ -208,11 +283,18 @@ function RequestTable({ requests, showName = true, empty }) {
 /** The in-charge desk: requests to decide, the item list with stock, and every request. */
 function InchargeDesk({ me, flash, setError }) {
   const [data, setData] = useState(null);
+  const [returns, setReturns] = useState([]);
   const [deciding, setDeciding] = useState(null); // { mode, request }
   const [editing, setEditing] = useState(null); // item | 'new'
+  const [inspecting, setInspecting] = useState(null); // return item
   const load = useCallback(async () => {
-    try { setData(await call('GET', '/api/inventory/desk', null, me.token)); }
-    catch (e) { setError(e.message); setData({ items: [], requests: [] }); }
+    try {
+      const d = await call('GET', '/api/inventory/desk', null, me.token);
+      setData(d);
+      const r = await call('GET', '/api/inventory/returns', null, me.token).catch(() => ({ returns: [] }));
+      setReturns(r.returns || []);
+    }
+    catch (e) { setError(e.message); setData({ items: [], requests: [] }); setReturns([]); }
   }, [me.token, setError]);
   useEffect(() => { load(); }, [load]);
 
@@ -220,7 +302,8 @@ function InchargeDesk({ me, flash, setError }) {
   if (!data) return <section className="panel"><p className="muted">Loading…</p></section>;
   const pending = data.requests.filter((r) => r.status === 'pending' && r.accountId !== me.id)
     .sort((a, b) => a.createdAt - b.createdAt);
-  const done = (m) => { setDeciding(null); setEditing(null); flash(m); load(); };
+  const pendingReturns = returns.filter((r) => r.status === 'pending');
+  const done = (m) => { setDeciding(null); setEditing(null); setInspecting(null); flash(m); load(); };
 
   return (<>
     <section className="panel">
@@ -247,6 +330,24 @@ function InchargeDesk({ me, flash, setError }) {
         </div>
       )}
     </section>
+
+    {pendingReturns.length > 0 && (
+      <section className="panel">
+        <div className="panel-head"><h3>Returns to inspect</h3>
+          <span className="muted">{pendingReturns.length} item{pendingReturns.length === 1 ? '' : 's'} waiting</span></div>
+        <div className="leave-cards">
+          {pendingReturns.map((r) => (
+            <div key={r.id} className="leave-card">
+              <div className="who"><Avatar label={r.name} /><span>{r.name}<small>returned {fmtStamp(r.createdAt)}</small></span></div>
+              <div className="leave-what"><b>{r.quantity} × {r.item}</b><span className="muted">{r.reason}</span></div>
+              <div className="leave-act">
+                <button className="btn primary small" onClick={() => setInspecting(r)}><Icon name="edit" size={15} />Inspect & decide</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+    )}
 
     <section className="panel">
       <div className="panel-head"><h3>Items &amp; stock</h3>
@@ -279,6 +380,7 @@ function InchargeDesk({ me, flash, setError }) {
     {deciding && <DecideDialog me={me} mode={deciding.mode} request={deciding.request} stock={stockOf.get(deciding.request.itemId)}
                                onClose={() => setDeciding(null)} onDone={done} />}
     {editing && <ItemDialog me={me} item={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onDone={done} />}
+    {inspecting && <ReturnInspectionDialog me={me} ret={inspecting} onClose={() => setInspecting(null)} onDone={done} />}
   </>);
 }
 
@@ -286,6 +388,7 @@ function InchargeDesk({ me, flash, setError }) {
 export function EmployeeInventory({ me }) {
   const [data, setData] = useState(null);
   const [asking, setAsking] = useState(false);
+  const [returning, setReturning] = useState(null);
   const { notice, error, setError, flash } = useFlash();
   const load = useCallback(async () => {
     try { setData(await call('GET', '/api/inventory/my', null, me.token)); }
@@ -299,6 +402,7 @@ export function EmployeeInventory({ me }) {
     catch (e) { setError(e.message); }
   };
   const toReceive = (data?.requests || []).filter((r) => r.status === 'approved');
+  const delivered = (data?.requests || []).filter((r) => r.status === 'delivered');
 
   return (<>
     <Toasts notice={notice} error={error} onClose={() => setError(null)} />
@@ -323,6 +427,19 @@ export function EmployeeInventory({ me }) {
               ))}
             </ul>
           </div>
+        )}
+        {delivered.length > 0 && (
+          <details className="pay-history" style={{ marginTop: '1em' }}>
+            <summary><b>Items received</b> ({delivered.length})</summary>
+            <ul className="perf-list">
+              {delivered.map((r) => (
+                <li key={r.id}>
+                  <span><b>{what(r)}</b><small>received {fmtStamp(r.deliveredAt)}</small></span>
+                  <button className="btn ghost small" onClick={() => setReturning(r)}>Return</button>
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
         {!data.requests.length ? <p className="dim">You haven’t asked for anything yet. The inventory in-charge approves requests; you confirm when you receive the item.</p> : (
           <ul className="perf-list">
@@ -352,6 +469,8 @@ export function EmployeeInventory({ me }) {
     {data?.incharge && <InchargeDesk me={me} flash={flash} setError={setError} />}
     {asking && <RequestDialog me={me} items={data.items} onClose={() => setAsking(false)}
                               onDone={(m) => { setAsking(false); flash(m); load(); }} />}
+    {returning && <ReturnDialog me={me} request={returning} onClose={() => setReturning(null)}
+                               onDone={(m) => { setReturning(null); flash(m); load(); }} />}
   </>);
 }
 

@@ -59,7 +59,9 @@ backend/   Java 25, Spring Boot 4.1 (webmvc, jdbc, actuator), Maven wrapper
                                  from the first hour, in the same bands
     inventory/Inventory{Controller,Service,Repository}  /inventory/* items + stock, item requests, the in-charge
                                  list (own tables; in-charge is a list directors keep, not a role); approve
-                                 locks the item row (FOR UPDATE) before taking stock; requests carry a priority
+                                 locks the item row (FOR UPDATE) before taking stock; requests carry a priority;
+                                 returns are inspected
+                                 by the in-charge (good -> back in stock, damaged -> written off)
     expense/Expense{Controller,Service,Repository}  /expenses/* claims with a receipt upload (multipart, 5 MB):
                                  pending -> manager/director approves -> an accountant pays (or declines with a
                                  reason) -> receiver confirms; accountants are a list directors keep

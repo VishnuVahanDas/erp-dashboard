@@ -32,12 +32,18 @@ public class InventoryService {
     public record Incharge(long id, String name, String email, String status, String addedBy, long addedAt) {}
 
     /** pending = units asked for in requests still waiting for a decision. */
-    public record Item(long id, String name, String description, int stock, boolean active, int pending) {}
+    public record Item(long id, String name, String description, int stock, boolean active, int pending,
+                       String brand, String category, String sku) {}
 
     /** status: pending | approved | rejected | cancelled | delivered. priority: low | medium | high | critical. */
     public record Request(long id, long accountId, String name, String email, long itemId, String item, int quantity,
                           String reason, String priority, String status, String decidedBy, Long decidedAt, String decisionNote,
                           Long deliveredAt, long createdAt) {}
+
+    /** condition: pending | damaged | good. status: pending | inspected | completed. */
+    public record Return(long id, long requestId, long itemId, long accountId, String name, String email, String item,
+                         int quantity, String reason, String condition, String status, String inspectedBy,
+                         Long inspectedAt, String inspectionNote, long createdAt) {}
 
     private final InventoryRepository repo;
 
@@ -182,6 +188,39 @@ public class InventoryService {
         List<Request> l = repo.requests("r.id = ?", id);
         if (l.isEmpty()) throw new IllegalArgumentException("request not found");
         return l.get(0);
+    }
+
+    // -------------------------------------------------------- returns
+
+    public List<Return> returns(AuthService.Account who) {
+        requireIncharge(who);
+        return repo.returns("true");
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public long requestReturn(AuthService.Account who, long requestId, String reason) {
+        Request r = require(requestId);
+        if (r.accountId() != who.id()) throw new Forbidden("only the person who asked can request a return");
+        if (!r.status().equals("delivered")) throw new IllegalArgumentException("can only return items that were delivered");
+        return repo.insertReturn(requestId, r.itemId(), who.id(), r.quantity(), text(reason, "reason"));
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void inspectReturn(AuthService.Account who, long returnId, String condition, String note) {
+        requireIncharge(who);
+        if (!condition.equals("damaged") && !condition.equals("good"))
+            throw new IllegalArgumentException("condition must be 'damaged' or 'good'");
+        int updated = repo.inspectReturn(returnId, condition, who.id(), text(note, "note"));
+        if (updated == 0) throw new IllegalArgumentException("return not found or already inspected");
+        // If good condition, restore stock
+        if (condition.equals("good")) {
+            List<Return> rets = repo.returns("ir.id = ?", returnId);
+            if (!rets.isEmpty()) {
+                Return ret = rets.get(0);
+                repo.restoreStock(ret.itemId(), ret.quantity());
+                repo.completeReturn(returnId);
+            }
+        }
     }
 
     private static String name(String s) {

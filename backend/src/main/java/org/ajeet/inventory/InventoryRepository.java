@@ -37,6 +37,10 @@ class InventoryRepository {
                 )""").update();
         // one item per name (ignoring case), so the list has no look-alikes
         db.sql("CREATE UNIQUE INDEX IF NOT EXISTS inventory_items_name ON inventory_items (lower(name))").update();
+        // item metadata: brand, category, SKU
+        db.sql("ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS brand TEXT NOT NULL DEFAULT ''").update();
+        db.sql("ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT ''").update();
+        db.sql("ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS sku TEXT NOT NULL DEFAULT ''").update();
         db.sql("""
                 CREATE TABLE IF NOT EXISTS inventory_requests (
                     id            BIGSERIAL PRIMARY KEY,
@@ -55,6 +59,23 @@ class InventoryRepository {
                     created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
                 )""").update();
         db.sql("ALTER TABLE inventory_requests ADD COLUMN IF NOT EXISTS priority TEXT NOT NULL DEFAULT 'medium' CHECK (priority IN ('low','medium','high','critical'))").update();
+        db.sql("""
+                CREATE TABLE IF NOT EXISTS inventory_returns (
+                    id              BIGSERIAL PRIMARY KEY,
+                    request_id      BIGINT NOT NULL REFERENCES inventory_requests(id) ON DELETE CASCADE,
+                    item_id         BIGINT NOT NULL REFERENCES inventory_items(id),
+                    account_id      BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                    quantity        INT NOT NULL CHECK (quantity > 0),
+                    reason          TEXT NOT NULL DEFAULT '',
+                    condition       TEXT NOT NULL DEFAULT 'pending'
+                                    CHECK (condition IN ('pending','damaged','good')),
+                    status          TEXT NOT NULL DEFAULT 'pending'
+                                    CHECK (status IN ('pending', 'inspected', 'completed')),
+                    inspected_by    BIGINT REFERENCES accounts(id) ON DELETE SET NULL,
+                    inspected_at    TIMESTAMPTZ,
+                    inspection_note TEXT NOT NULL DEFAULT '',
+                    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+                )""").update();
     }
 
     // ------------------------------------------------------------ in-charges
@@ -99,28 +120,37 @@ class InventoryRepository {
         return db.sql("""
                         SELECT i.id, i.name, i.description, i.stock, i.active,
                                COALESCE((SELECT SUM(r.quantity) FROM inventory_requests r
-                                         WHERE r.item_id = i.id AND r.status = 'pending'), 0)::int
+                                         WHERE r.item_id = i.id AND r.status = 'pending'), 0)::int,
+                               i.brand, i.category, i.sku
                         FROM inventory_items i
                         """ + (activeOnly ? "WHERE i.active " : "") + "ORDER BY lower(i.name)")
                 .query((rs, n) -> new InventoryService.Item(rs.getLong(1), rs.getString(2), rs.getString(3),
-                        rs.getInt(4), rs.getBoolean(5), rs.getInt(6)))
+                        rs.getInt(4), rs.getBoolean(5), rs.getInt(6), rs.getString(7), rs.getString(8), rs.getString(9)))
                 .list();
     }
 
     /** Throws DuplicateKeyException when an item has that name. */
     long insertItem(String name, String description, int stock, long by) {
+        return insertItem(name, description, stock, by, "", "", "");
+    }
+
+    long insertItem(String name, String description, int stock, long by, String brand, String category, String sku) {
         return db.sql("""
-                        INSERT INTO inventory_items (name, description, stock, created_by)
-                        VALUES (?, ?, ?, ?) RETURNING id""")
-                .params(name, description, stock, by).query(Long.class).single();
+                        INSERT INTO inventory_items (name, description, stock, created_by, brand, category, sku)
+                        VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id""")
+                .params(name, description, stock, by, brand, category, sku).query(Long.class).single();
     }
 
     /** Throws DuplicateKeyException when another item has that name; 0 = no such item. */
     int updateItem(long id, String name, String description, int stock, boolean active) {
+        return updateItem(id, name, description, stock, active, "", "", "");
+    }
+
+    int updateItem(long id, String name, String description, int stock, boolean active, String brand, String category, String sku) {
         return db.sql("""
-                        UPDATE inventory_items SET name = ?, description = ?, stock = ?, active = ?, updated_at = now()
+                        UPDATE inventory_items SET name = ?, description = ?, stock = ?, active = ?, brand = ?, category = ?, sku = ?, updated_at = now()
                         WHERE id = ?""")
-                .params(name, description, stock, active, id).update();
+                .params(name, description, stock, active, brand, category, sku, id).update();
     }
 
     /** The item's stock, locked for this transaction (approvals of the same item run one at a time); null = none. */
@@ -190,5 +220,56 @@ class InventoryRepository {
                         UPDATE inventory_requests SET status = 'delivered', delivered_at = now()
                         WHERE id = ? AND status = 'approved'""")
                 .params(id).update();
+    }
+
+    // ----------------------------------------------------------------- returns
+
+    /** Employee initiates item return. */
+    long insertReturn(long requestId, long itemId, long accountId, int quantity, String reason) {
+        return db.sql("""
+                        INSERT INTO inventory_returns (request_id, item_id, account_id, quantity, reason)
+                        VALUES (?, ?, ?, ?, ?) RETURNING id""")
+                .params(requestId, itemId, accountId, quantity, reason).query(Long.class).single();
+    }
+
+    /** Incharge inspects return and marks condition. */
+    int inspectReturn(long id, String condition, long by, String note) {
+        return db.sql("""
+                        UPDATE inventory_returns SET condition = ?, status = 'inspected',
+                            inspected_by = ?, inspected_at = now(), inspection_note = ?
+                        WHERE id = ? AND status = 'pending'""")
+                .params(condition, by, note, id).update();
+    }
+
+    /** Mark return as completed. */
+    int completeReturn(long id) {
+        return db.sql("UPDATE inventory_returns SET status = 'completed' WHERE id = ? AND status = 'inspected'")
+                .params(id).update();
+    }
+
+    /** Get pending returns for incharge inspection. */
+    List<InventoryService.Return> returns(String where, Object... params) {
+        return db.sql("""
+                        SELECT ir.id, ir.request_id, ir.item_id, ir.account_id, COALESCE(NULLIF(a.full_name,''), a.email),
+                               a.email, i.name, ir.quantity, ir.reason, ir.condition, ir.status,
+                               COALESCE(NULLIF(insp.full_name,''), insp.email), ir.inspected_at, ir.inspection_note,
+                               (EXTRACT(EPOCH FROM ir.created_at) * 1000)::bigint
+                        FROM inventory_returns ir
+                        JOIN accounts a ON a.id = ir.account_id
+                        JOIN inventory_items i ON i.id = ir.item_id
+                        LEFT JOIN accounts insp ON insp.id = ir.inspected_by
+                        """ + "WHERE " + where + " ORDER BY ir.created_at DESC")
+                .params(params)
+                .query((rs, n) -> new InventoryService.Return(rs.getLong(1), rs.getLong(2), rs.getLong(3),
+                        rs.getLong(4), rs.getString(5), rs.getString(6), rs.getString(7), rs.getInt(8),
+                        rs.getString(9), rs.getString(10), rs.getString(11), rs.getString(12),
+                        (Long) rs.getObject(13), rs.getString(14), rs.getLong(15)))
+                .list();
+    }
+
+    /** Restore stock when return is marked as good. */
+    void restoreStock(long itemId, int quantity) {
+        db.sql("UPDATE inventory_items SET stock = stock + ?, updated_at = now() WHERE id = ?")
+                .params(quantity, itemId).update();
     }
 }

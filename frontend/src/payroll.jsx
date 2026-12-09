@@ -92,6 +92,8 @@ const CSV_COLS = [
   ['Other allowance', (l) => l.otherAllowance], ['Monthly gross', (l) => l.fullGross],
   ['Gross this month', (l) => l.gross], ['Day rate', (l) => l.dayRate], ['Hour rate', (l) => l.hourRate],
   ['Cut', (l) => l.cut], ['Overtime days', (l) => l.overtimeDays], ['Overtime pay', (l) => l.overtimePay],
+  ['Bonus', (l) => l.bonus || 0], ['PF', (l) => l.pf || 0], ['Miscellaneous', (l) => l.miscellaneous || 0],
+  ['Cost to Company (CTC)', (l) => (l.basic + l.hra + l.otherAllowance + (l.bonus || 0)).toFixed(2)],
   ['Net pay', (l) => l.net],
 ];
 const csvCell = (v) => {
@@ -158,6 +160,59 @@ function CorrectionDialog({ me, line, onClose, onDone }) {
         <div className="modal-actions">
           <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
           <button className="btn primary" disabled={busy || (h !== 0 && !note.trim())}>{busy ? 'Saving…' : 'Save correction'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function BonusDialog({ me, line, onClose, onDone }) {
+  const [bonus, setBonus] = useState(String(line.bonus || 0));
+  const [pf, setPf] = useState(String(line.pf || 0));
+  const [miscellaneous, setMiscellaneous] = useState(String(line.miscellaneous || 0));
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const b = Number(bonus) || 0;
+  const p = Number(pf) || 0;
+  const m = Number(miscellaneous) || 0;
+  const ctc = line.basic + line.hra + line.otherAllowance + b;
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true); setError(null);
+    try {
+      await call('POST', `/api/payroll/runs/${line.month}/${line.accountId}/deductions`, { bonus: b, pf: p, miscellaneous: m }, me.token);
+      onDone(`Deductions saved for ${line.name}`);
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <Modal title="Add deductions & bonus" eyebrow={`${line.name} · ${monthLabel(line.month)}`} onClose={onClose}>
+      <form className="person-form" onSubmit={submit}>
+        <div className="form-grid">
+          <label className="field">
+            <span>Bonus</span>
+            <input type="number" step="0.01" min="0" max="999999" value={bonus} onChange={(e) => setBonus(e.target.value)} autoFocus />
+          </label>
+          <label className="field">
+            <span>PF (Provident Fund)</span>
+            <input type="number" step="0.01" min="0" max="999999" value={pf} onChange={(e) => setPf(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Miscellaneous</span>
+            <input type="number" step="0.01" min="0" max="999999" value={miscellaneous} onChange={(e) => setMiscellaneous(e.target.value)} />
+          </label>
+          <div className="field"><span>CTC</span>
+            <div className="leave-sum"><span><b>{money(ctc)}</b></span></div>
+          </div>
+        </div>
+        <small className="dim">CTC (Cost to Company) = Basic + HRA + Other Allowance + Bonus = {money(ctc)}.
+          PF and Miscellaneous are deductions from net pay.</small>
+        {error && <div className="inline err">{error}</div>}
+        <div className="modal-actions">
+          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+          <button className="btn primary" disabled={busy}>{busy ? 'Saving…' : 'Save deductions'}</button>
         </div>
       </form>
     </Modal>
@@ -290,7 +345,7 @@ function FinalizeChecks({ checks, onRegenerate, busy }) {
 /* ----------------------------------------------------------- run panel */
 
 /** Lines table for a month. editable = draft and director. */
-function LinesTable({ lines, editable, onDays, onCorrect, onPerson }) {
+function LinesTable({ lines, editable, onDays, onCorrect, onDeductions, onPerson }) {
   if (!lines.length) return <Empty title="No payroll lines" hint="Give people a salary, then generate the month." />;
   return (
     <div className="table-wrap">
@@ -319,6 +374,7 @@ function LinesTable({ lines, editable, onDays, onCorrect, onPerson }) {
                 <div className="leave-act">
                   <button className="btn ghost small" onClick={() => onDays(l)}>Days</button>
                   {editable && <button className="btn ghost small" onClick={() => onCorrect(l)}><Icon name="edit" size={14} />Correct</button>}
+                  {editable && <button className="btn ghost small" onClick={() => onDeductions(l)}><Icon name="plus" size={14} />Deductions</button>}
                 </div>
               </td>
             </tr>
@@ -336,6 +392,7 @@ function RunPanel({ me, isDirector, flash, setError, onPerson }) {
   const [busy, setBusy] = useState(false);
   const [days, setDays] = useState(null);
   const [correcting, setCorrecting] = useState(null);
+  const [addingDeductions, setAddingDeductions] = useState(null);
   const [paying, setPaying] = useState(false);
   const [reopening, setReopening] = useState(false);
   const [checks, setChecks] = useState(null); // director: what blocks / warns before finalizing, and the history
@@ -435,7 +492,7 @@ function RunPanel({ me, isDirector, flash, setError, onPerson }) {
       {!isDirector && !runs.length
         ? <Empty title="No finalized months yet" hint="Your team's pay shows here once a director finalizes a month. To put someone on payroll, use My team." />
         : <LinesTable lines={lines} editable={isDirector && status === 'draft'} onDays={setDays} onCorrect={setCorrecting}
-                      onPerson={onPerson} />}
+                      onDeductions={setAddingDeductions} onPerson={onPerson} />}
       {isDirector && checks?.history?.length > 0 && (
         <details className="pay-history">
           <summary>History of {monthLabel(month)}</summary>
@@ -451,6 +508,8 @@ function RunPanel({ me, isDirector, flash, setError, onPerson }) {
     {days && <DaysDialog me={me} line={days} onClose={() => setDays(null)} />}
     {correcting && <CorrectionDialog me={me} line={correcting} onClose={() => setCorrecting(null)}
                                      onDone={(m) => { setCorrecting(null); flash(m); loadLines(); }} />}
+    {addingDeductions && <BonusDialog me={me} line={addingDeductions} onClose={() => setAddingDeductions(null)}
+                                      onDone={(m) => { setAddingDeductions(null); flash(m); loadLines(); }} />}
     {paying && <PaidDialog me={me} month={month} onClose={() => setPaying(false)} onDone={(m) => { setPaying(false); flash(m); reload(); }} />}
     {reopening && <ReopenDialog me={me} month={month} onClose={() => setReopening(false)}
                                 onDone={(m) => { setReopening(false); flash(m); reload(); }} />}

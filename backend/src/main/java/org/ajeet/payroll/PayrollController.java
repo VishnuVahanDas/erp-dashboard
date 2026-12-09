@@ -178,6 +178,18 @@ class PayrollController {
         return Map.of("ok", true);
     }
 
+    /** {bonus, pf, miscellaneous}: directors, draft months. */
+    @PostMapping("/runs/{month:\\d{4}-\\d{2}}/{id:\\d+}/deductions")
+    Map<String, Boolean> addDeductions(@CurrentAccount AuthService.Account me, @PathVariable String month,
+                                       @PathVariable String id, @RequestBody(required = false) byte[] raw) {
+        Guard.requireRole(me, AuthService.DIRECTOR);
+        YearMonth ym = PayrollService.month(month);
+        long accountId = Long.parseLong(id);
+        JsonNode b = json.read(raw);
+        payroll.addDeductions(ym, accountId, number(b, "bonus"), number(b, "pf"), number(b, "miscellaneous"));
+        return Map.of("ok", true);
+    }
+
     /** One person's months: directors all, managers their reportees' locked months, anyone their own. */
     @GetMapping("/person/{id:\\d+}")
     Map<String, List<PayrollService.Line>> person(@CurrentAccount AuthService.Account me, @PathVariable String id) {
