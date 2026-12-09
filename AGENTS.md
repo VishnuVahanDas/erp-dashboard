@@ -51,7 +51,9 @@ backend/   Java 25, Spring Boot 4.1 (webmvc, jdbc, actuator), Maven wrapper
                                  lock the month, salary changes the person. Finalize waits for no pending
                                  fix / overtime / on-duty / leave in the month; reopen (finalized -> draft) needs a
                                  reason; history in payroll_run_events (append-only)
-    payroll/PayrollRules         the pay rules (compute, missedMinutes, SHIFT_MIN...): no database, unit-tested
+    payroll/PayrollRules         the pay rules (compute, missedMinutes, SHIFT_MIN...): no database, unit-tested;
+                                 annualCtc (yearly: 12 x (gross + employer EPF + gratuity) + variable pay) and the
+                                 standard employerPf / gratuity rates, which payroll.jsx's salary form copies
     overtime/Overtime{Controller,Service,Repository}  /overtime/* claims (own table); tier rule in
                                  OvertimeService.otDays, counted from a 9:00 h span (OT_START_MIN; a full day for
                                  cuts is PayrollRules.SHIFT_MIN = 8:30 h); payroll pays approved days. Sundays /
@@ -80,7 +82,8 @@ frontend/  React 19 + Vite 6, plain JSX, no router or state library
   src/payroll.jsx  payroll UI: director run / salaries / holidays, manager view, payslips
   src/payslip.jsx  the payslip as an A4 letterhead document for print / "Save as PDF" (COMPANY details,
                  amount in words); rendered through a portal under <body>, the only thing printed while open;
-                 slipAmounts (gross salary, CTC = gross salary + bonus, totals) is shared with the on-screen payslip
+                 slipAmounts (gross salary, annual CTC from the server, totals) and ctcRows are shared with the
+                 on-screen payslip; keep the page to one A4 sheet (check with a print to PDF)
   src/assets/vyom-logo.png  company logo for documents (from the letterhead; replace with the original file)
   src/team.jsx   People → Teams view and the person details dialog
   src/punchfix.jsx  missed-punch requests + incomplete-day list (employee) and approval queue (dashboard)

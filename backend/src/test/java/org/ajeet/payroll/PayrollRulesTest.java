@@ -248,6 +248,28 @@ class PayrollRulesTest {
         assertEquals(1_500, PayrollRules.net(GROSS, 29_000, 1_000, 500, 1_500, 200), 1e-9);
     }
 
+    // ----------------------------------------------------------------- CTC
+
+    @Test
+    void employerEpfIs12PercentOfBasicUpToTheWageCeiling() {
+        assertEquals(1_200, PayrollRules.employerPf(10_000), 1e-9);
+        assertEquals(1_800, PayrollRules.employerPf(15_000), 1e-9);
+        assertEquals(1_800, PayrollRules.employerPf(18_000), 1e-9); // basic above 15,000: capped
+    }
+
+    @Test
+    void gratuityIs481PercentOfBasic() {
+        assertEquals(865.80, PayrollRules.gratuity(18_000), 1e-9);
+        assertEquals(0, PayrollRules.gratuity(0), 1e-9);
+    }
+
+    @Test
+    void ctcIsAYearOfGrossAndEmployerContributionsPlusVariablePay() {
+        // 30,000 gross + 1,800 EPF + 865.80 gratuity = 32,665.80 a month, x 12 = 3,91,989.60; + 50,000 variable a year
+        assertEquals(441_989.60, PayrollRules.annualCtc(GROSS, 1_800, 865.80, 50_000), 1e-6);
+        assertEquals(360_000, PayrollRules.annualCtc(GROSS, 0, 0, 0), 1e-9);
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private static String hm(LocalDateTime[] s) {

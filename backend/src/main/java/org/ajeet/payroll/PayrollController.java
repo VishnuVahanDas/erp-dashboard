@@ -43,14 +43,19 @@ class PayrollController {
         return Map.of("salaries", payroll.salaries(me));
     }
 
-    /** {accountId, basic, hra?, otherAllowance?, effectiveFrom}: a director, or a manager for a reportee; applies at once. */
+    /**
+     * {accountId, basic, hra?, otherAllowance?, effectiveFrom, employerPf?, gratuity?, variablePay?}: a director, or
+     * a manager for a reportee; applies at once. employerPf / gratuity a month (left out: the standard rates),
+     * variablePay a year.
+     */
     @PostMapping("/salaries")
     ResponseEntity<Map<String, Object>> addSalary(@CurrentAccount AuthService.Account me,
                                                   @RequestBody(required = false) byte[] raw) {
         Guard.requireAnyRole(me, AuthService.DIRECTOR, AuthService.MANAGER);
         JsonNode b = json.read(raw);
         PayrollService.Saved saved = payroll.addSalary(me, new PayrollService.SalaryInput(b.path("accountId").asLong(0),
-                number(b, "basic"), number(b, "hra"), number(b, "otherAllowance"), b.path("effectiveFrom").asString("")));
+                number(b, "basic"), number(b, "hra"), number(b, "otherAllowance"), b.path("effectiveFrom").asString(""),
+                optional(b, "employerPf"), optional(b, "gratuity"), optional(b, "variablePay")));
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);
         out.put("id", saved.id());
@@ -199,5 +204,10 @@ class PayrollController {
     @GetMapping("/my")
     Map<String, List<PayrollService.Line>> my(@CurrentAccount AuthService.Account me) {
         return Map.of("payslips", payroll.myLines(me.id()));
+    }
+
+    /** A number the body may leave out (or send as null): null then. */
+    private static Double optional(JsonNode b, String field) {
+        return b.hasNonNull(field) ? number(b, field) : null;
     }
 }

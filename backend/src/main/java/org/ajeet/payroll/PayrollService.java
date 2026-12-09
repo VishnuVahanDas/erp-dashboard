@@ -38,12 +38,15 @@ public class PayrollService {
     private static final int MAX_NOTE = 500;
 
     /**
-     * One salary row (history). gross = basic + hra + otherAllowance.
+     * One salary row (history). gross = basic + hra + otherAllowance, a month. employerPf and gratuity are
+     * the employer's contributions a month, variablePay the variable pay & indirect benefits a year;
+     * annualCtc = 12 * (gross + employerPf + gratuity) + variablePay (PayrollRules.annualCtc).
      * status: approved (counts for payroll) | pending (a manager's proposal) | rejected.
      */
     public record Salary(long id, long accountId, String name, String email, double basic, double hra,
                          double otherAllowance, double gross, String effectiveFrom, String createdBy,
-                         long createdAt, String status, String decidedBy, Long decidedAt, String decisionNote) {}
+                         long createdAt, String status, String decidedBy, Long decidedAt, String decisionNote,
+                         double employerPf, double gratuity, double variablePay, double annualCtc) {}
 
     /** What a save did: approved straight away (director) or pending (manager proposal). */
     public record Saved(long id, String status) {}
@@ -80,14 +83,20 @@ public class PayrollService {
     public record Checks(List<PendingRequest> pending, Map<String, Integer> changed, List<MissingPunch> missingPunches,
                          List<RunEvent> history) {}
 
-    /** One employee's month. gross is prorated for a mid-month start. */
+    /**
+     * One employee's month. gross is prorated for a mid-month start. employerPf, gratuity (a month) and
+     * variablePay (a year) are the salary's CTC parts, kept with the line; annualCtc is yearly.
+     */
     public record Line(String month, String status, long accountId, String name, String email, boolean linked,
                        double basic, double hra, double otherAllowance, double fullGross, double gross,
                        int workingDays, double missedHours, double correctionHours, String correctionNote,
                        double dayRate, double hourRate, double cut, double net, String paidOn,
-                       double overtimeDays, double overtimePay, double bonus, double pf, double miscellaneous) {}
+                       double overtimeDays, double overtimePay, double bonus, double pf, double miscellaneous,
+                       double employerPf, double gratuity, double variablePay, double annualCtc) {}
 
-    public record SalaryInput(long accountId, double basic, double hra, double otherAllowance, String effectiveFrom) {}
+    /** employerPf / gratuity null: the standard rates on basic (PayrollRules); variablePay null: 0. */
+    public record SalaryInput(long accountId, double basic, double hra, double otherAllowance, String effectiveFrom,
+                              Double employerPf, Double gratuity, Double variablePay) {}
 
     private final PayrollRepository repo;
     /**
@@ -130,10 +139,17 @@ public class PayrollService {
         money(in.hra(), "HRA");
         money(in.otherAllowance(), "other allowance");
         if (in.basic() + in.hra() + in.otherAllowance() <= 0) throw new IllegalArgumentException("salary must be more than 0");
+        double basic = PayrollRules.round2(in.basic());
+        double epf = in.employerPf() == null ? PayrollRules.employerPf(basic) : PayrollRules.round2(in.employerPf());
+        double gratuity = in.gratuity() == null ? PayrollRules.gratuity(basic) : PayrollRules.round2(in.gratuity());
+        double variable = in.variablePay() == null ? 0 : PayrollRules.round2(in.variablePay());
+        money(epf, "employer EPF");
+        money(gratuity, "gratuity");
+        money(variable, "variable pay & benefits");
         LocalDate from = date(in.effectiveFrom(), "effective from");
         repo.lockPerson(in.accountId());
-        Long id = repo.insertApprovedSalary(in.accountId(), PayrollRules.round2(in.basic()), PayrollRules.round2(in.hra()),
-                PayrollRules.round2(in.otherAllowance()), from, who.id());
+        Long id = repo.insertApprovedSalary(in.accountId(), basic, PayrollRules.round2(in.hra()),
+                PayrollRules.round2(in.otherAllowance()), epf, gratuity, variable, from, who.id());
         if (id == null) throw new IllegalArgumentException("employee not found");
         // setting the salary is how an approver accepts a recommendation ...
         repo.acceptRecommendations(in.accountId(), who.id());
@@ -303,8 +319,8 @@ public class PayrollService {
             PayrollRepository.Correction corr = corrections.getOrDefault(e.accountId(), PayrollRepository.Correction.NONE);
             PayrollRules.Computed c = PayrollRules.compute(ym, e.basic() + e.hra() + e.other(), e.effectiveStart(), countUntil,
                     holidays, leave, spans, fixed, overtime, corr.hours());
-            repo.insertLine(ym, e.accountId(), e.enroll() != null, e.basic(), e.hra(), e.other(),
-                    PayrollRules.round2(e.basic() + e.hra() + e.other()), c, corr, daysJson.writeValueAsString(c.days()));
+            repo.insertLine(ym, e, PayrollRules.round2(e.basic() + e.hra() + e.other()), c, corr,
+                    daysJson.writeValueAsString(c.days()));
             n++;
         }
         return n;

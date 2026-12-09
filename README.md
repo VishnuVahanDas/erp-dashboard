@@ -325,7 +325,7 @@ browser from the threads the tab already loads; there is no extra API.
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
-| GET / POST | `/api/payroll/salaries` | director, manager | salary rows with `status` (managers: their reportees) / `{accountId, basic, hra?, otherAllowance?, effectiveFrom}` adds an approved row — directors for anyone, managers for their reportees, never yourself |
+| GET / POST | `/api/payroll/salaries` | director, manager | salary rows with `status`, `employerPf`, `gratuity`, `variablePay` and `annualCtc` (managers: their reportees) / `{accountId, basic, hra?, otherAllowance?, effectiveFrom, employerPf?, gratuity?, variablePay?}` adds an approved row — directors for anyone, managers for their reportees, never yourself. `employerPf` / `gratuity` are a month (left out: the standard rates), `variablePay` a year (left out: 0) |
 | POST | `/api/payroll/salaries/{id}/approve`, `/reject` | director, the person's manager | `{note}` (required to reject); pending proposals only, first decision wins |
 | GET  | `/api/payroll/recommendations` | director, manager | recommendations (managers: their reportees) with `status` pending/accepted/declined |
 | POST | `/api/payroll/recommendations` | manager (reportees only) | `{accountId, startDate?, note?}` — put someone on payroll without an amount |
@@ -344,7 +344,10 @@ browser from the threads the tab already loads; there is no extra API.
 | GET  | `/api/payroll/my` | signed in | own finalized/paid payslips |
 | GET  | `/api/payroll/person/{accountId}` | director (every month), the person's manager, self (finalized/paid months) | one person's lines across months, newest first |
 
-Lines carry `overtimeDays` and `overtimePay`; each day of the breakdown carries
+Lines carry `overtimeDays` and `overtimePay`, and the CTC parts of the salary
+they were built from (`employerPf`, `gratuity`, `variablePay`, `annualCtc`, kept
+with the line like basic and HRA, so a later raise doesn't change an old
+payslip); each day of the breakdown carries
 `otMin` and `otDays`; a run carries `overtimeChanged` (a draft with overtime
 approved after it was generated, so it needs regenerating) and, for directors,
 the latest reopen: `reopenedAt`, `reopenedBy`, `reopenNote` (null otherwise).
@@ -374,10 +377,23 @@ a finalized month can't change. On a draft month the director can also add a
 month → **Deductions**). Net pay = max(0, gross − cut − PF − miscellaneous) +
 overtime pay + bonus (`PayrollRules.net`). Regenerating the month keeps the
 corrections, bonus, PF and miscellaneous already entered. The payslip (on
-screen and the downloaded PDF) always lists bonus, cut, PF and miscellaneous
-(₹0.00 when they don't apply) and a summary of gross salary (basic + HRA +
-other allowance), bonus, **CTC = gross salary + bonus**, cut, PF + misc and
-net pay; the director's month table has Bonus and PF + misc columns.
+screen and the downloaded PDF, one A4 page) always lists bonus, cut, PF and
+miscellaneous (₹0.00 when they don't apply), a summary row (gross / month,
+bonus, cut, PF + misc, net pay, annual CTC) and the CTC structure per month and
+per year; the director's month table has Bonus and PF + misc columns.
+
+**CTC (Cost to Company)** is yearly, as in a standard Indian salary structure:
+**CTC = 12 × (gross salary + employer EPF + gratuity) + variable pay & indirect
+benefits** (`PayrollRules.annualCtc`). Each salary row keeps the employer's
+part: employer EPF a month (standard: 12% of basic on basic up to the ₹15,000
+PF wage ceiling, so ₹1,800 at most), gratuity a month (standard: 4.81% of
+basic, i.e. 15 days' basic per year of service) and variable pay & indirect
+benefits a year (performance pay, insurance...). The salary form fills EPF and
+gratuity at the standard rates from the basic until they are changed (0 for
+someone without PF). Salary rows from before this got the standard rates and no
+variable pay. The employer's EPF and gratuity aren't paid out monthly, and a
+month's bonus is a payout, not part of CTC. The Salaries table shows each
+person's annual CTC.
 
 **Finalizing and reopening:** a month can only be finalized once nothing for
 it is waiting: no pending missed-punch fix, overtime claim, on-duty request or

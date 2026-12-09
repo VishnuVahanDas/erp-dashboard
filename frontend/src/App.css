@@ -878,6 +878,12 @@ button.link.who:hover > span { color: var(--cyan); }
 .payslip-sum span { font-size: 11px; color: var(--muted); font-weight: 600; }
 .payslip-sum b { font-family: var(--mono); font-size: 15px; }
 .payslip-sum small { font-size: 11px; color: var(--dim); }
+.payslip-ctc { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); }
+.payslip-ctc h4 { font-size: 12px; color: var(--muted); margin: 0 0 8px; text-transform: uppercase; letter-spacing: 0.08em; }
+.payslip-ctc dl { display: grid; grid-template-columns: 1fr auto auto; gap: 6px 18px; margin: 0; font-size: 13px; }
+.payslip-ctc dd { margin: 0; text-align: right; font-family: var(--mono); }
+.payslip-ctc dd.dim { font-family: inherit; font-size: 11px; }
+.payslip-ctc .tot { font-weight: 700; padding-top: 6px; border-top: 1px solid var(--line); }
 .payslip-cols h4 { font-size: 12px; color: var(--muted); margin: 0 0 8px; text-transform: uppercase; letter-spacing: 0.08em; }
 .payslip-cols dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0; font-size: 13px; }
 .payslip-cols dd { margin: 0; text-align: right; font-family: var(--mono); }
@@ -912,30 +918,32 @@ button.link.who:hover > span { color: var(--cyan); }
 .slip-contact span { display: inline-flex; align-items: center; gap: 1.5mm; }
 .slip-contact svg { width: 3.4mm; height: 3.4mm; color: #333; }
 .slip-logo { width: 56mm; height: auto; flex: none; }
-.slip-title { display: flex; justify-content: space-between; align-items: flex-end; margin: 8mm 0 4mm; }
+.slip-title { display: flex; justify-content: space-between; align-items: flex-end; margin: 5mm 0 3mm; }
 .slip-title h2 { margin: 0; font-size: 16pt; letter-spacing: 0.12em; color: #0c79a8; }
 .slip-title > div span { font-size: 10.5pt; color: #444; }
 .slip-status { font-size: 9pt; padding: 1mm 3mm; border: 0.6pt solid #999; border-radius: 1mm; color: #333; }
 .slip table { width: 100%; border-collapse: collapse; }
-.slip th, .slip td { border: 0.5pt solid #c8c8c8; padding: 1.8mm 2.5mm; text-align: left; vertical-align: top;
+.slip th, .slip td { border: 0.5pt solid #c8c8c8; padding: 1.3mm 2.5mm; text-align: left; vertical-align: top;
   font-family: inherit; font-size: inherit; letter-spacing: normal; text-transform: none; white-space: normal; color: inherit; } /* undo the app's table styles */
-.slip-info { margin-bottom: 5mm; }
-.slip-info th { width: 19%; background: #f2f6f8; font-weight: 600; font-size: 9pt; color: #333; }
-.slip-info td { width: 31%; }
-.slip-sum { margin-bottom: 5mm; table-layout: fixed; }
+.slip-info { margin-bottom: 4mm; }
+.slip-info th { width: 20%; background: #f2f6f8; font-weight: 600; font-size: 9pt; color: #333; white-space: nowrap; }
+.slip-info td { width: 30%; }
+.slip-sum { margin-bottom: 4mm; table-layout: fixed; }
 .slip-sum th { background: #f2f6f8; font-weight: 600; font-size: 8.5pt; color: #333; text-align: center; }
 .slip-sum td { text-align: center; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .slip-sum td.net { color: #0c5f82; background: #e6f5fb; }
 .slip-amounts thead th { background: #e6f5fb; color: #0c5f82; font-size: 9pt; text-transform: uppercase; letter-spacing: 0.06em; }
 .slip-amounts .amt { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; width: 17%; }
 .slip-amounts tr.tot td { font-weight: 700; border-top: 1pt solid #444; background: #fafafa; }
-.slip-net { display: flex; justify-content: space-between; align-items: center; gap: 6mm; margin-top: 5mm; padding: 3.5mm 4.5mm;
+.slip-ctc { margin-top: 4mm; }
+.slip-ctc th, .slip-ctc td { padding-top: 1mm; padding-bottom: 1mm; }
+.slip-net { display: flex; justify-content: space-between; align-items: center; gap: 6mm; margin-top: 4mm; padding: 2.5mm 4.5mm;
   border: 0.9pt solid #e05810; border-radius: 1.5mm; background: #fff3ec; }
 .slip-net span { font-size: 11pt; font-weight: 700; }
 .slip-net small { display: block; margin-top: 1mm; font-size: 9pt; color: #444; }
 .slip-net b { font-size: 16pt; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.slip-notes { margin-top: 5mm; font-size: 8.5pt; color: #555; display: flex; flex-direction: column; gap: 1mm; }
-.slip-foot { display: flex; justify-content: space-between; gap: 6mm; margin-top: 14mm; padding-top: 3mm; border-top: 0.5pt solid #bbb; font-size: 8pt; color: #666; }
+.slip-notes { margin-top: 3mm; font-size: 8.5pt; color: #555; display: flex; flex-direction: column; gap: 1mm; }
+.slip-foot { display: flex; justify-content: space-between; gap: 6mm; margin-top: 6mm; padding-top: 3mm; border-top: 0.5pt solid #bbb; font-size: 8pt; color: #666; }
 
 /* teams + person details */
 .team-summary { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 0 0 16px; font-size: 13px; color: var(--muted); }

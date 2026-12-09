@@ -117,6 +117,29 @@ public final class PayrollRules {
         return round2(Math.max(0, round2(gross - cut - pf - miscellaneous)) + otPay + bonus);
     }
 
+    // ------------------------------------------------------------- CTC (yearly)
+
+    /** Employer EPF: 12% of basic, on basic up to the PF wage ceiling of 15,000 (so 1,800 a month at most). */
+    static final double EPF_RATE = 0.12;
+    static final double EPF_WAGE_CEILING = 15_000;
+    /** Gratuity provision: 15 days' basic per year of service = basic * 15 / 26 / 12 = 4.81% of basic a month. */
+    static final double GRATUITY_RATE = 0.0481;
+
+    /** The standard employer EPF a month for a monthly basic (a salary may set its own). */
+    static double employerPf(double basic) { return round2(Math.min(basic, EPF_WAGE_CEILING) * EPF_RATE); }
+
+    /** The standard gratuity provision a month for a monthly basic (a salary may set its own). */
+    static double gratuity(double basic) { return round2(basic * GRATUITY_RATE); }
+
+    /**
+     * Cost to Company, a yearly figure: gross salary + employer contributions (EPF, gratuity) for 12 months,
+     * plus variable pay and indirect benefits (given per year). The monthly bonus on a payslip is a payout,
+     * not part of this.
+     */
+    static double annualCtc(double monthlyGross, double employerPf, double gratuity, double variablePayYearly) {
+        return round2(12 * (monthlyGross + employerPf + gratuity) + variablePayYearly);
+    }
+
     /**
      * A day's first-to-last span widened by an in and an out from outside the device (an approved
      * punch fix or on-duty request): the earliest in and the latest out of both. span may be null.
