@@ -425,7 +425,7 @@ class PayrollRepository {
      * Widens each day's span with approved on-duty ("On field") requests (field work counts like a
      * punch in at its start and out at its end). On a working day it adds a note for the breakdown to
      * notes; Sundays and company holidays are returned instead (day -> note), because that work is
-     * overtime (PayrollRules.addFieldWorkOnDaysOff). on_duty_requests may not exist on an older database.
+     * overtime (PayrollRules.addDayOffWork). on_duty_requests may not exist on an older database.
      */
     Map<LocalDate, String> mergeApprovedOnDuty(long accountId, LocalDate first, LocalDate last,
                                                Map<LocalDate, LocalDateTime[]> spans, Map<LocalDate, String> notes) {

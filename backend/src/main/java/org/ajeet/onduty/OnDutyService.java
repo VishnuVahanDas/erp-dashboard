@@ -29,7 +29,7 @@ import java.util.Set;
  * punches that day - office in the morning and a site in the afternoon still make a full day. On a
  * working day that is all (it isn't overtime; that is claimed in the overtime module as before).
  * On a Sunday or company holiday the work is overtime from its first hour, paid by payroll
- * (PayrollRules.addFieldWorkOnDaysOff); approving the request approves it. No leave quota is used.
+ * (PayrollRules.addDayOffWork, as for any work on a day off); approving the request approves it. No leave quota is used.
  * days = the working days in the range; the rest are days off.
  *
  * One open (pending or approved) request per person per day: applying takes a lock on the person

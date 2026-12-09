@@ -3,7 +3,7 @@
  * missed-punch fixes: the employee says where they worked, on which dates and from when to when; their reporting
  * manager (or a director) approves it in their Punch history. An approved request counts like a punch in at its
  * start and a punch out at its end on each day, so payroll and the attendance views treat the day as worked. On a
- * Sunday or holiday the work is overtime from its first hour (PayrollRules.addFieldWorkOnDaysOff). It uses no
+ * Sunday or holiday the work is overtime from its first hour (PayrollRules.addDayOffWork). It uses no
  * leave. The API is /api/on-duty.
  */
 

@@ -253,12 +253,9 @@ entries), and the "you didn't punch properly" reminder and payroll's
 missing-punch warning skip days covered by a pending or approved request. It
 uses no leave. On a working day it isn't overtime (a manager can still grant
 overtime for a long day in the field). **On a Sunday or company holiday it is
-overtime from the first hour**: approving the request approves it, and payroll
-pays the day's whole span (field hours widened by any punch that day) at the
-day rate in the overtime bands: 1–2 h ¼ day, 3–4 h ½, 5–6 h ¾, 7 h or more a
-full day (09:00–18:00 on a Sunday = 1 day). It replaces a smaller overtime
-claim for that day and is never added to one; a day later in a running month
-is paid once it has passed. A request may cover only days off; someone who
+overtime from the first hour**, like any work on a day off (see Overtime):
+approving the request approves it, and 09:00–18:00 on a Sunday pays a full
+day on top of the salary. A request may cover only days off; someone who
 rested on a Sunday in the middle sends two requests. One open request per
 person per day. Like leave, it can't be sent, approved or
 cancelled once approved in a month whose payroll is finalized or paid.
@@ -354,12 +351,12 @@ the latest reopen: `reopenedAt`, `reopenedBy`, `reopenNote` (null otherwise).
 | Method | Path | Who | Notes |
 |---|---|---|---|
 | GET  | `/api/overtime/my` | signed in | `{claims, available}`: own claims, and own past days (last 62, month not locked) with overtime that nobody claimed |
-| POST | `/api/overtime` | signed in | `{day, reason?}` — a past day whose punches show a 10:00 h span or more; the server works out the overtime |
+| POST | `/api/overtime` | signed in | `{day, reason?}` — a past working day whose punches show a 10:00 h span or more; the server works out the overtime. Sundays / holidays are refused (paid automatically) |
 | POST | `/api/overtime/{id}/cancel` | owner | while pending |
 | GET  | `/api/overtime/team` | director (all), manager (reportees) | `{claims, available}` to decide or approve directly |
 | GET  | `/api/overtime/person/{accountId}` | director, the person's manager, self | one person's claims |
 | POST | `/api/overtime/{id}/approve`, `/reject` | director, the person's manager (never own) | `{note}`: optional to approve, required to reject; approving re-reads the punches |
-| POST | `/api/overtime/grant` | director, the person's manager (never own) | `{accountId, day, note?}` — approve a day without a claim |
+| POST | `/api/overtime/grant` | director, the person's manager (never own) | `{accountId, day, note?}` — approve a working day without a claim (not a Sunday / holiday) |
 
 **Payroll:** fixed monthly salary (basic + HRA + other allowance), cut only for
 hours missed, plus approved overtime. Day rate = gross ÷ days in that month
@@ -389,12 +386,11 @@ month. Finalize, reopen and paid are kept, with who and when, in
 fix, overtime, on-duty and leave writes take the month's payroll lock shared, so
 nothing slips in while a month is being finalized.
 
-**Overtime:** counted past the 9 h office day (first to last punch, 1 h lunch
-included, widened by an approved missed-punch fix; on-field time doesn't count
-on a working day, a manager grants overtime for a long day in the field; on a
-Sunday or holiday it is overtime from the first hour, see On field), in whole hours rounded
-down, one quarter day per 2-hour band. 8:30 h is a full day with no cut; between
-8:30 and 10:00 nothing is cut or paid.
+**Overtime:** on a working day, counted past the 9 h office day (first to last
+punch, 1 h lunch included, widened by an approved missed-punch fix; on-field
+time doesn't count, a manager grants overtime for a long day in the field), in
+whole hours rounded down, one quarter day per 2-hour band. 8:30 h is a full day
+with no cut; between 8:30 and 10:00 nothing is cut or paid.
 
 | Span (in → out) | Whole hours past 9 h | Paid |
 |---|---|---|
@@ -404,8 +400,17 @@ down, one quarter day per 2-hour band. 8:30 h is a full day with no cut; between
 | 14:00 – 15:59 | 5–6 | ¾ day |
 | 16:00 or more | 7+ | 1 day (the most for one day) |
 
-The same rule applies on any day, Sundays
-and holidays included. Only approved overtime is paid, at the day rate
+**Sundays and company holidays:** any work on them is overtime from the first
+hour, with no claim. Payroll takes the day's whole span (device punches, an
+approved missed-punch fix, approved on-field hours) and pays it in the same
+bands counted from zero: 1–2 h ¼ day, 3–4 h ½, 5–6 h ¾, 7 h or more 1 day (so
+09:00–18:00 on a Sunday pays a full day); a single punch is no span and pays
+nothing. It replaces a smaller claim for that day (approved before this rule)
+and is never added to one; days later in a running month are paid once they
+have passed. Those days aren't offered in **Overtime**, and claiming or granting
+one is refused (400).
+
+On working days only approved overtime is paid, at the day rate
 (overtime days × gross ÷ days in the month), in the month it was worked. An
 employee claims a past day from **Payslips → Overtime**, where days whose
 punches show overtime are listed; their reporting manager or a director

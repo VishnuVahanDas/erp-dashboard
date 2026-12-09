@@ -39,7 +39,7 @@ backend/   Java 25, Spring Boot 4.1 (webmvc, jdbc, actuator), Maven wrapper
                                  writes punches): an approved request is an in at its start and an out at its
                                  end on each day; approvedPunches feeds the attendance views (past days),
                                  PayrollRepository.mergeApprovedOnDuty widens payroll's day span; on a Sunday /
-                                 holiday it is overtime from the first hour (PayrollRules.addFieldWorkOnDaysOff)
+                                 holiday it is overtime from the first hour (PayrollRules.addDayOffWork)
     notify/NotificationController  /notifications (the bell), reads the other services
     sync/SyncController          /status, POST /sync, /sync/status (directors)
     sync/SyncRepository          "Sync device" queue + agent heartbeat (shared tables, DDL = sdk's)
@@ -54,7 +54,9 @@ backend/   Java 25, Spring Boot 4.1 (webmvc, jdbc, actuator), Maven wrapper
     payroll/PayrollRules         the pay rules (compute, missedMinutes, SHIFT_MIN...): no database, unit-tested
     overtime/Overtime{Controller,Service,Repository}  /overtime/* claims (own table); tier rule in
                                  OvertimeService.otDays, counted from a 9:00 h span (OT_START_MIN; a full day for
-                                 cuts is PayrollRules.SHIFT_MIN = 8:30 h); payroll pays approved days
+                                 cuts is PayrollRules.SHIFT_MIN = 8:30 h); payroll pays approved days. Sundays /
+                                 holidays are never claimed: PayrollRules.addDayOffWork pays any work on them
+                                 from the first hour, in the same bands
     inventory/Inventory{Controller,Service,Repository}  /inventory/* items + stock, item requests, the in-charge
                                  list (own tables; in-charge is a list directors keep, not a role); approve
                                  locks the item row (FOR UPDATE) before taking stock; requests carry a priority

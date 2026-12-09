@@ -26,8 +26,8 @@ import java.util.Map;
  * anything more is rounded up to the next half hour. Cut = hour rate *
  * (missed + director's correction). Approved overtime (quarter days for whole
  * hours past a 9:00 h span, see OvertimeService) adds day rate * overtime days:
- * net = gross - cut + overtime. Approved on-field work on a Sunday or holiday is
- * overtime from its first hour (see addFieldWorkOnDaysOff).
+ * net = gross - cut + overtime. Work on a Sunday or holiday (punches, a fix or
+ * on-field hours) is overtime from its first hour, with no claim (see addDayOffWork).
  */
 public final class PayrollRules {
 
@@ -117,25 +117,27 @@ public final class PayrollRules {
     }
 
     /**
-     * Approved on-field work on a Sunday or company holiday is overtime from its first hour: the
-     * day's whole first-to-last span (the on-field hours, widened by any punch that day) is paid in
-     * the overtime bands of OvertimeService.otDays (1-2 h a quarter day, 3-4 h half, 5-6 h three
+     * Work on a Sunday or company holiday is overtime from its first hour, with no claim: the day's
+     * whole first-to-last span (device punches, an approved fix, approved on-field hours) is paid
+     * in the overtime bands of OvertimeService.otDays (1-2 h a quarter day, 3-4 h half, 5-6 h three
      * quarters, 7 h or more a full day). It replaces a smaller overtime claim for that day and is
      * never added to one. Days after countUntil (later in a running month) aren't paid yet.
-     * fieldDaysOff: day -> what the work was; overtime is changed in place.
+     * fieldNotes: days off with approved on-field work -> what it was; overtime is changed in place.
      */
-    static void addFieldWorkOnDaysOff(Map<LocalDate, Overtime> overtime, Map<LocalDate, String> fieldDaysOff,
-                                      Map<LocalDate, LocalDateTime[]> spans, LocalDate countUntil) {
-        fieldDaysOff.forEach((d, what) -> {
-            LocalDateTime[] span = spans.get(d);
-            if (span == null || d.isAfter(countUntil)) return;
+    static void addDayOffWork(Map<LocalDate, Overtime> overtime, Map<LocalDate, LocalDateTime[]> spans,
+                              Map<LocalDate, String> holidays, Map<LocalDate, String> fieldNotes, LocalDate countUntil) {
+        spans.forEach((d, span) -> {
+            if (d.isAfter(countUntil) || (d.getDayOfWeek() != DayOfWeek.SUNDAY && !holidays.containsKey(d))) return;
             int min = (int) Duration.between(span[0], span[1]).toMinutes();
             double days = OvertimeService.otDays(min);
             Overtime claim = overtime.get(d);
             if (days == 0 || (claim != null && claim.days() >= days)) return;
+            String what = fieldNotes.getOrDefault(d, "worked " + hhmm(span[0]) + "-" + hhmm(span[1]));
             overtime.put(d, new Overtime(min, days, what + ": day off, overtime " + fmtH(days) + " day"));
         });
     }
+
+    private static String hhmm(LocalDateTime t) { return t.toLocalTime().toString().substring(0, 5); }
 
     /** The non-empty notes joined with ", ". */
     private static String notes(String... parts) {

@@ -299,7 +299,7 @@ public class PayrollService {
             Map<LocalDate, String> fieldDaysOff = repo.mergeApprovedOnDuty(e.accountId(), first, last, spans, fixed);
             Map<LocalDate, PayrollRules.Leave> leave = repo.approvedLeave(e.accountId(), first, last);
             Map<LocalDate, PayrollRules.Overtime> overtime = repo.approvedOvertime(e.accountId(), first, last);
-            PayrollRules.addFieldWorkOnDaysOff(overtime, fieldDaysOff, spans, countUntil);
+            PayrollRules.addDayOffWork(overtime, spans, holidays, fieldDaysOff, countUntil);
             PayrollRepository.Correction corr = corrections.getOrDefault(e.accountId(), new PayrollRepository.Correction(0.0, ""));
             PayrollRules.Computed c = PayrollRules.compute(ym, e.basic() + e.hra() + e.other(), e.effectiveStart(), countUntil,
                     holidays, leave, spans, fixed, overtime, corr.hours());

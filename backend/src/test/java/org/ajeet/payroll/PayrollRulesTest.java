@@ -173,11 +173,13 @@ class PayrollRulesTest {
         spans.put(day(8), span(8, "09:00", "18:00"));
         spans.put(day(15), span(15, "09:00", "13:30"));
         Map<LocalDate, PayrollRules.Overtime> overtime = new HashMap<>();
-        PayrollRules.addFieldWorkOnDaysOff(overtime, Map.of(day(8), "on field at Site A", day(15), "on field at Site B"),
-                spans, NOV.atEndOfMonth());
+        PayrollRules.addDayOffWork(overtime, spans, Map.of(),
+                Map.of(day(8), "on field at Site A", day(15), "on field at Site B"), NOV.atEndOfMonth());
         assertEquals(1, overtime.get(day(8)).days(), 1e-9);
         assertEquals(540, overtime.get(day(8)).otMin());
+        assertEquals("on field at Site A: day off, overtime 1 day", overtime.get(day(8)).note());
         assertEquals(0.5, overtime.get(day(15)).days(), 1e-9);
+        assertEquals(2, overtime.size()); // the full Mon-Sat days are working days: no overtime without a claim
         PayrollRules.Computed c = PayrollRules.compute(NOV, GROSS, LocalDate.of(2026, 10, 1), NOV.atEndOfMonth(),
                 Map.of(), Map.of(), spans, Map.of(), overtime, 0);
         assertEquals("sunday", type(c, 8));
@@ -186,26 +188,46 @@ class PayrollRulesTest {
     }
 
     @Test
-    void dayOffFieldWorkReplacesASmallerClaimAndIsNeverAddedToOne() {
+    void punchesOnASundayOrHolidayAreOvertimeWithoutAClaim() {
+        // office punches, no request: Sun 22 Nov 10:00-13:00 (3 h) = half a day, holiday Wed 25 Nov 09:00-17:00
+        // (8 h) = a full day; a 12 h Monday is a working day and still needs a claim
+        Map<LocalDate, LocalDateTime[]> spans = new HashMap<>(Map.of(day(22), span(22, "10:00", "13:00"),
+                day(25), span(25, "09:00", "17:00"), day(23), span(23, "08:00", "20:00")));
+        Map<LocalDate, String> holidays = Map.of(day(25), "Company day");
+        Map<LocalDate, PayrollRules.Overtime> overtime = new HashMap<>();
+        PayrollRules.addDayOffWork(overtime, spans, holidays, Map.of(), NOV.atEndOfMonth());
+        assertEquals(0.5, overtime.get(day(22)).days(), 1e-9);
+        assertEquals("worked 10:00-13:00: day off, overtime 0.5 day", overtime.get(day(22)).note());
+        assertEquals(1, overtime.get(day(25)).days(), 1e-9);
+        assertEquals(null, overtime.get(day(23)));
+        PayrollRules.Computed c = PayrollRules.compute(NOV, GROSS, LocalDate.of(2026, 10, 1), NOV.atEndOfMonth(),
+                holidays, Map.of(), spans, Map.of(), overtime, 0);
+        assertEquals("holiday", type(c, 25));
+        assertEquals(1, dayOf(c, 25).otDays(), 1e-9);
+    }
+
+    @Test
+    void dayOffWorkReplacesASmallerClaimAndIsNeverAddedToOne() {
         // 10:30 h on Sun 8 Nov: a claim past 9 h pays 0.25, the day off pays 1 - only the 1 is paid
         Map<LocalDate, LocalDateTime[]> spans = new HashMap<>(Map.of(day(8), span(8, "08:00", "18:30")));
         Map<LocalDate, PayrollRules.Overtime> overtime = new HashMap<>(Map.of(day(8), new PayrollRules.Overtime(90, 0.25, "claim")));
-        PayrollRules.addFieldWorkOnDaysOff(overtime, Map.of(day(8), "on field at Site A"), spans, NOV.atEndOfMonth());
+        PayrollRules.addDayOffWork(overtime, spans, Map.of(), Map.of(), NOV.atEndOfMonth());
         assertEquals(1, overtime.get(day(8)).days(), 1e-9);
-        // a claim that already pays more stays as it is: 4:30 h on field would be half a day
+        // a claim that already pays more stays as it is: 4:30 h would be half a day
         spans.put(day(15), span(15, "09:00", "13:30"));
         overtime.put(day(15), new PayrollRules.Overtime(600, 0.75, "granted"));
-        PayrollRules.addFieldWorkOnDaysOff(overtime, Map.of(day(15), "on field at Site B"), spans, NOV.atEndOfMonth());
+        PayrollRules.addDayOffWork(overtime, spans, Map.of(), Map.of(), NOV.atEndOfMonth());
         assertEquals("granted", overtime.get(day(15)).note());
     }
 
     @Test
-    void dayOffFieldWorkIsPaidOnceTheDayIsCountedAndFromAWholeHour() {
-        // Sun 29 Nov is after countUntil (20 Nov): not paid yet; Sun 22 Nov 09:00-09:45 is under an hour
-        Map<LocalDate, LocalDateTime[]> spans = new HashMap<>(Map.of(
-                day(29), span(29, "09:00", "18:00"), day(22), span(22, "09:00", "09:45")));
+    void dayOffWorkIsPaidOnceTheDayIsCountedAndFromAWholeHour() {
+        // Sun 29 Nov is after countUntil (20 Nov): not paid yet; Sun 15 Nov 09:00-09:45 is under an hour,
+        // and Sun 8 Nov has a single punch (no span)
+        Map<LocalDate, LocalDateTime[]> spans = new HashMap<>(Map.of(day(29), span(29, "09:00", "18:00"),
+                day(15), span(15, "09:00", "09:45"), day(8), span(8, "10:00", "10:00")));
         Map<LocalDate, PayrollRules.Overtime> overtime = new HashMap<>();
-        PayrollRules.addFieldWorkOnDaysOff(overtime, Map.of(day(29), "on field", day(22), "on field"), spans, day(20));
+        PayrollRules.addDayOffWork(overtime, spans, Map.of(), Map.of(), day(20));
         assertEquals(Map.of(), overtime);
     }
 
