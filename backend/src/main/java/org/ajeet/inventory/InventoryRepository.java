@@ -76,6 +76,14 @@ class InventoryRepository {
                     inspection_note TEXT NOT NULL DEFAULT '',
                     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
                 )""").update();
+        // one return per delivered request; skipped while older duplicate rows exist, so startup never fails
+        // (requestReturn also locks the request row, so the rule holds either way)
+        db.sql("""
+                DO $$ BEGIN
+                    IF NOT EXISTS (SELECT 1 FROM inventory_returns GROUP BY request_id HAVING count(*) > 1) THEN
+                        CREATE UNIQUE INDEX IF NOT EXISTS inventory_returns_request ON inventory_returns (request_id);
+                    END IF;
+                END $$""").update();
     }
 
     // ------------------------------------------------------------ in-charges
@@ -179,7 +187,9 @@ class InventoryRepository {
                                COALESCE(NULLIF(d.full_name,''), d.email),
                                (EXTRACT(EPOCH FROM r.decided_at) * 1000)::bigint, r.decision_note,
                                (EXTRACT(EPOCH FROM r.delivered_at) * 1000)::bigint,
-                               (EXTRACT(EPOCH FROM r.created_at) * 1000)::bigint
+                               (EXTRACT(EPOCH FROM r.created_at) * 1000)::bigint,
+                               (SELECT CASE WHEN x.status = 'pending' THEN 'pending' ELSE x.condition END
+                                FROM inventory_returns x WHERE x.request_id = r.id ORDER BY x.id LIMIT 1)
                         FROM inventory_requests r
                         JOIN accounts a ON a.id = r.account_id
                         JOIN inventory_items i ON i.id = r.item_id
@@ -189,8 +199,14 @@ class InventoryRepository {
                 .query((rs, n) -> new InventoryService.Request(rs.getLong(1), rs.getLong(2), rs.getString(3),
                         rs.getString(4), rs.getLong(5), rs.getString(6), rs.getInt(7), rs.getString(8),
                         rs.getString(9), rs.getString(10), rs.getString(11), (Long) rs.getObject(12), rs.getString(13),
-                        (Long) rs.getObject(14), rs.getLong(15)))
+                        (Long) rs.getObject(14), rs.getLong(15), rs.getString(16)))
                 .list();
+    }
+
+    /** Locks a request row until the transaction ends; false if there is no such request. */
+    boolean lockRequest(long id) {
+        return db.sql("SELECT id FROM inventory_requests WHERE id = ? FOR UPDATE").params(id)
+                .query(Long.class).optional().isPresent();
     }
 
     long insertRequest(long accountId, long itemId, int quantity, String reason, String priority) {
@@ -247,12 +263,13 @@ class InventoryRepository {
                 .params(id).update();
     }
 
-    /** Get pending returns for incharge inspection. */
+    /** Returns matching where (positional ? params), newest first. */
     List<InventoryService.Return> returns(String where, Object... params) {
         return db.sql("""
                         SELECT ir.id, ir.request_id, ir.item_id, ir.account_id, COALESCE(NULLIF(a.full_name,''), a.email),
                                a.email, i.name, ir.quantity, ir.reason, ir.condition, ir.status,
-                               COALESCE(NULLIF(insp.full_name,''), insp.email), ir.inspected_at, ir.inspection_note,
+                               COALESCE(NULLIF(insp.full_name,''), insp.email),
+                               (EXTRACT(EPOCH FROM ir.inspected_at) * 1000)::bigint, ir.inspection_note,
                                (EXTRACT(EPOCH FROM ir.created_at) * 1000)::bigint
                         FROM inventory_returns ir
                         JOIN accounts a ON a.id = ir.account_id

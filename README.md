@@ -475,7 +475,10 @@ work from an **in-charge desk** on the Inventory tab: requests to approve,
 after a recount or restock, retire it so nobody can ask for it; items are never
 deleted) and every request. Requests are never deleted. Two approvals of the
 same item run one at a time (the item row is locked), so stock can't go below
-zero.
+zero. A received item can be handed back once (**Return** under "Items
+received"); another in-charge inspects it: good puts the units back in stock,
+damaged writes them off. Each request's `returnState` is `null` (not handed
+back), `pending` (being inspected), `good` or `damaged`.
 
 | Method | Path | Who | Body / result |
 | ------ | ---- | --- | ------------- |
@@ -491,9 +494,9 @@ zero.
 | GET  | `/api/inventory/incharges` | director | `{incharges}` |
 | POST | `/api/inventory/incharges` | director | `{accountId}` (an active account) |
 | DELETE | `/api/inventory/incharges/{accountId}` | director | removes them from the list |
-| POST | `/api/inventory/returns` | requester | `{requestId, reason?}`: hand back a delivered item |
-| GET  | `/api/inventory/returns` | in-charge | returns waiting for inspection |
-| POST | `/api/inventory/returns/{id}/inspect` | in-charge | `{condition: good \| damaged, note?}`: good puts the stock back, damaged writes it off |
+| POST | `/api/inventory/returns` | requester | `{requestId, reason?}`: hand back a delivered item, once per request (400 when already handed back) |
+| GET  | `/api/inventory/returns` | in-charge | `{returns}`: all returns, newest first (`status: pending` = waiting for inspection) |
+| POST | `/api/inventory/returns/{id}/inspect` | in-charge (never own) | `{condition: good \| damaged, note?}`: good puts the stock back, damaged writes it off |
 
 **Expenses:** anyone signed in claims money back on the **Expenses** tab: type,
 remark (project / tag), amount, the **receiver** (the person to be paid, you by

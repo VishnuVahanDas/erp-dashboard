@@ -19,6 +19,9 @@ import java.util.List;
  *   pending -> approved -> delivered
  *   pending -> rejected | cancelled (withdrawn by the requester)
  *
+ * A delivered item can be handed back once; another in-charge inspects it:
+ * good puts the units back in stock, damaged writes them off.
+ *
  * Approving locks the item row, so two approvals can't take the same units.
  * Requests are never deleted, and items are retired instead of deleted.
  */
@@ -35,10 +38,13 @@ public class InventoryService {
     public record Item(long id, String name, String description, int stock, boolean active, int pending,
                        String brand, String category, String sku) {}
 
-    /** status: pending | approved | rejected | cancelled | delivered. priority: low | medium | high | critical. */
+    /**
+     * status: pending | approved | rejected | cancelled | delivered. priority: low | medium | high | critical.
+     * returnState: null (not handed back), pending (waiting for inspection), good (back in stock) or damaged.
+     */
     public record Request(long id, long accountId, String name, String email, long itemId, String item, int quantity,
                           String reason, String priority, String status, String decidedBy, Long decidedAt, String decisionNote,
-                          Long deliveredAt, long createdAt) {}
+                          Long deliveredAt, long createdAt, String returnState) {}
 
     /** condition: pending | damaged | good. status: pending | inspected | completed. */
     public record Return(long id, long requestId, long itemId, long accountId, String name, String email, String item,
@@ -197,29 +203,36 @@ public class InventoryService {
         return repo.returns("true");
     }
 
+    /** Hand back a delivered item, once per request: the request row stays locked until commit. */
     @Transactional(rollbackFor = Exception.class)
     public long requestReturn(AuthService.Account who, long requestId, String reason) {
+        if (!repo.lockRequest(requestId)) throw new IllegalArgumentException("request not found");
         Request r = require(requestId);
         if (r.accountId() != who.id()) throw new Forbidden("only the person who asked can request a return");
         if (!r.status().equals("delivered")) throw new IllegalArgumentException("can only return items that were delivered");
-        return repo.insertReturn(requestId, r.itemId(), who.id(), r.quantity(), text(reason, "reason"));
+        if (r.returnState() != null) throw new IllegalArgumentException("this item was already handed back");
+        try {
+            return repo.insertReturn(requestId, r.itemId(), who.id(), r.quantity(), text(reason, "reason"));
+        } catch (DuplicateKeyException e) {
+            throw new IllegalArgumentException("this item was already handed back");
+        }
     }
 
+    /** good puts the units back in stock, damaged writes them off. Never one's own return; the first decision wins. */
     @Transactional(rollbackFor = Exception.class)
     public void inspectReturn(AuthService.Account who, long returnId, String condition, String note) {
         requireIncharge(who);
         if (!condition.equals("damaged") && !condition.equals("good"))
             throw new IllegalArgumentException("condition must be 'damaged' or 'good'");
-        int updated = repo.inspectReturn(returnId, condition, who.id(), text(note, "note"));
-        if (updated == 0) throw new IllegalArgumentException("return not found or already inspected");
-        // If good condition, restore stock
+        List<Return> rets = repo.returns("ir.id = ?", returnId);
+        if (rets.isEmpty()) throw new IllegalArgumentException("return not found");
+        Return ret = rets.get(0);
+        if (ret.accountId() == who.id()) throw new Forbidden("you can't inspect your own return - ask another in-charge");
+        if (repo.inspectReturn(returnId, condition, who.id(), text(note, "note")) == 0)
+            throw new IllegalArgumentException("this return was already inspected");
         if (condition.equals("good")) {
-            List<Return> rets = repo.returns("ir.id = ?", returnId);
-            if (!rets.isEmpty()) {
-                Return ret = rets.get(0);
-                repo.restoreStock(ret.itemId(), ret.quantity());
-                repo.completeReturn(returnId);
-            }
+            repo.restoreStock(ret.itemId(), ret.quantity());
+            repo.completeReturn(returnId);
         }
     }
 

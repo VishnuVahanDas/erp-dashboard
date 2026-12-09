@@ -9,6 +9,8 @@ import { Avatar, Empty, Icon, Modal, Toasts, call } from './ui.jsx';
 
 const PILL = { pending: 'warn', approved: 'done', delivered: 'live', rejected: 'bad', cancelled: 'idle' };
 const STATUS = { pending: 'waiting', approved: 'approved · to receive', delivered: 'received', rejected: 'declined', cancelled: 'withdrawn' };
+const RETURN_PILL = { pending: 'warn', good: 'done', damaged: 'idle' };
+const RETURN_STATE = { pending: 'returned · being inspected', good: 'returned · back in stock', damaged: 'returned · written off' };
 const PRIORITY_PILL = { low: 'idle', medium: 'warn', high: 'bad', critical: 'bad' };
 const PRIORITY_LABEL = { low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' };
 const fmtStamp = (ms) => (ms ? new Date(ms).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
@@ -302,7 +304,7 @@ function InchargeDesk({ me, flash, setError }) {
   if (!data) return <section className="panel"><p className="muted">Loading…</p></section>;
   const pending = data.requests.filter((r) => r.status === 'pending' && r.accountId !== me.id)
     .sort((a, b) => a.createdAt - b.createdAt);
-  const pendingReturns = returns.filter((r) => r.status === 'pending');
+  const pendingReturns = returns.filter((r) => r.status === 'pending' && r.accountId !== me.id); // another in-charge inspects yours
   const done = (m) => { setDeciding(null); setEditing(null); setInspecting(null); flash(m); load(); };
 
   return (<>
@@ -435,7 +437,9 @@ export function EmployeeInventory({ me }) {
               {delivered.map((r) => (
                 <li key={r.id}>
                   <span><b>{what(r)}</b><small>received {fmtStamp(r.deliveredAt)}</small></span>
-                  <button className="btn ghost small" onClick={() => setReturning(r)}>Return</button>
+                  {r.returnState
+                    ? <span className={`pill ${RETURN_PILL[r.returnState]}`}>{RETURN_STATE[r.returnState]}</span>
+                    : <button className="btn ghost small" onClick={() => setReturning(r)}>Return</button>}
                 </li>
               ))}
             </ul>
