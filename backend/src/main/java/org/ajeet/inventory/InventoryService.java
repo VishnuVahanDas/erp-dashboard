@@ -30,6 +30,7 @@ public class InventoryService {
 
     private static final int MAX_TEXT = 500;
     private static final int MAX_NAME = 120;
+    private static final int MAX_TAG = 60;
     private static final int MAX_QUANTITY = 10_000;
 
     public record Incharge(long id, String name, String email, String status, String addedBy, long addedAt) {}
@@ -150,11 +151,13 @@ public class InventoryService {
         repo.takeStock(r.itemId(), r.quantity());
     }
 
-    public long addItem(AuthService.Account who, String name, String description, int stock) {
+    public long addItem(AuthService.Account who, String name, String description, int stock,
+                        String brand, String category, String sku) {
         requireIncharge(who);
         String nm = name(name);
         try {
-            return repo.insertItem(nm, text(description, "description"), stock(stock), who.id());
+            return repo.insertItem(nm, text(description, "description"), stock(stock), who.id(),
+                    tag(brand, "brand"), tag(category, "category"), tag(sku, "SKU"));
         } catch (DuplicateKeyException e) {
             throw new IllegalArgumentException("there is already an item called " + nm);
         }
@@ -162,12 +165,14 @@ public class InventoryService {
 
     /** Edit an item; the stock is set to the count given (a recount or a restock). */
     @Transactional(rollbackFor = Exception.class)
-    public void updateItem(AuthService.Account who, long id, String name, String description, int stock, boolean active) {
+    public void updateItem(AuthService.Account who, long id, String name, String description, int stock, boolean active,
+                           String brand, String category, String sku) {
         requireIncharge(who);
         String nm = name(name);
         if (repo.lockStock(id) == null) throw new IllegalArgumentException("item not found");
         try {
-            repo.updateItem(id, nm, text(description, "description"), stock(stock), active);
+            repo.updateItem(id, nm, text(description, "description"), stock(stock), active,
+                    tag(brand, "brand"), tag(category, "category"), tag(sku, "SKU"));
         } catch (DuplicateKeyException e) {
             throw new IllegalArgumentException("there is already an item called " + nm);
         }
@@ -251,6 +256,13 @@ public class InventoryService {
     private static String text(String s, String field) {
         String n = s == null ? "" : s.trim();
         if (n.length() > MAX_TEXT) throw new IllegalArgumentException(field + " is too long");
+        return n;
+    }
+
+    /** brand, category, SKU: optional, one line. */
+    private static String tag(String s, String field) {
+        String n = s == null ? "" : s.trim();
+        if (n.length() > MAX_TAG) throw new IllegalArgumentException(field + " is too long (" + MAX_TAG + " characters at most)");
         return n;
     }
 }

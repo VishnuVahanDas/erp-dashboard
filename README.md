@@ -471,7 +471,8 @@ withdrawn. Directors see everyone's requests and managers their reportees', read
 asked, who approved and when, and when it was received — on their dashboard's
 Inventory tab. In-charges get pending requests in the bell in every role and
 work from an **in-charge desk** on the Inventory tab: requests to approve,
-**Items & stock** (add an item, edit its name / description, set the stock
+**Items & stock** (add an item, edit its name / description / brand / category /
+SKU, set the stock
 after a recount or restock, retire it so nobody can ask for it; items are never
 deleted) and every request. Requests are never deleted. Two approvals of the
 same item run one at a time (the item row is locked), so stock can't go below
@@ -488,8 +489,8 @@ back), `pending` (being inspected), `good` or `damaged`.
 | POST | `/api/inventory/requests/{id}/received` | requester | confirms delivery of an approved request |
 | POST | `/api/inventory/requests/{id}/approve`, `/reject` | in-charge (never own) | `{note}`: optional to approve, required to reject; approve takes the stock |
 | GET  | `/api/inventory/desk` | in-charge | `{items (retired too, with pending units), requests (everyone's)}` |
-| POST | `/api/inventory/items` | in-charge | `{name, description?, stock}` — names are unique, ignoring case |
-| PUT  | `/api/inventory/items/{id}` | in-charge | `{name, description?, stock, active}` |
+| POST | `/api/inventory/items` | in-charge | `{name, description?, stock, brand?, category?, sku?}` — names are unique, ignoring case; brand / category / SKU up to 60 characters |
+| PUT  | `/api/inventory/items/{id}` | in-charge | `{name, description?, stock, active, brand?, category?, sku?}` (send all fields: a missing one is cleared) |
 | GET  | `/api/inventory/history` | director (all), manager (reportees) | `{requests}`, read only |
 | GET  | `/api/inventory/incharges` | director | `{incharges}` |
 | POST | `/api/inventory/incharges` | director | `{accountId}` (an active account) |

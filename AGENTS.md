@@ -57,7 +57,7 @@ backend/   Java 25, Spring Boot 4.1 (webmvc, jdbc, actuator), Maven wrapper
                                  cuts is PayrollRules.SHIFT_MIN = 8:30 h); payroll pays approved days. Sundays /
                                  holidays are never claimed: PayrollRules.addDayOffWork pays any work on them
                                  from the first hour, in the same bands
-    inventory/Inventory{Controller,Service,Repository}  /inventory/* items + stock, item requests, the in-charge
+    inventory/Inventory{Controller,Service,Repository}  /inventory/* items (brand, category, SKU) + stock, item requests, the in-charge
                                  list (own tables; in-charge is a list directors keep, not a role); approve
                                  locks the item row (FOR UPDATE) before taking stock; requests carry a priority;
                                  a delivery is returned at most once (request row locked + unique index) and

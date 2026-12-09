@@ -138,10 +138,6 @@ class InventoryRepository {
     }
 
     /** Throws DuplicateKeyException when an item has that name. */
-    long insertItem(String name, String description, int stock, long by) {
-        return insertItem(name, description, stock, by, "", "", "");
-    }
-
     long insertItem(String name, String description, int stock, long by, String brand, String category, String sku) {
         return db.sql("""
                         INSERT INTO inventory_items (name, description, stock, created_by, brand, category, sku)
@@ -150,10 +146,6 @@ class InventoryRepository {
     }
 
     /** Throws DuplicateKeyException when another item has that name; 0 = no such item. */
-    int updateItem(long id, String name, String description, int stock, boolean active) {
-        return updateItem(id, name, description, stock, active, "", "", "");
-    }
-
     int updateItem(long id, String name, String description, int stock, boolean active, String brand, String category, String sku) {
         return db.sql("""
                         UPDATE inventory_items SET name = ?, description = ?, stock = ?, active = ?, brand = ?, category = ?, sku = ?, updated_at = now()

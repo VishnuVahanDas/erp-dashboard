@@ -78,22 +78,24 @@ class InventoryController {
         return out;
     }
 
-    /** In-charge: {name, description?, stock}. */
+    /** In-charge: {name, description?, stock, brand?, category?, sku?}. */
     @PostMapping("/items")
     ResponseEntity<Map<String, Object>> addItem(@CurrentAccount AuthService.Account me,
                                                 @RequestBody(required = false) byte[] raw) {
         JsonNode b = json.read(raw);
-        long id = inventory.addItem(me, b.path("name").asString(""), b.path("description").asString(""), wholeNumber(b, "stock"));
+        long id = inventory.addItem(me, b.path("name").asString(""), b.path("description").asString(""), wholeNumber(b, "stock"),
+                b.path("brand").asString(""), b.path("category").asString(""), b.path("sku").asString(""));
         return ResponseEntity.status(201).body(Map.of("ok", true, "id", id));
     }
 
-    /** In-charge: {name, description?, stock, active}. */
+    /** In-charge: {name, description?, stock, active, brand?, category?, sku?}. */
     @PutMapping("/items/{id:[0-9]+}")
     Map<String, Boolean> updateItem(@CurrentAccount AuthService.Account me, @PathVariable String id,
                                     @RequestBody(required = false) byte[] raw) {
         JsonNode b = json.read(raw);
         inventory.updateItem(me, Long.parseLong(id), b.path("name").asString(""), b.path("description").asString(""),
-                wholeNumber(b, "stock"), b.path("active").asBoolean(true));
+                wholeNumber(b, "stock"), b.path("active").asBoolean(true),
+                b.path("brand").asString(""), b.path("category").asString(""), b.path("sku").asString(""));
         return Map.of("ok", true);
     }
 

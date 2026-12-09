@@ -9,7 +9,9 @@ import { Avatar, Empty, Icon, Modal, Toasts, call } from './ui.jsx';
 
 const PILL = { pending: 'warn', approved: 'done', delivered: 'live', rejected: 'bad', cancelled: 'idle' };
 const STATUS = { pending: 'waiting', approved: 'approved · to receive', delivered: 'received', rejected: 'declined', cancelled: 'withdrawn' };
-const RETURN_PILL = { pending: 'warn', good: 'done', damaged: 'idle' };
+/** "brand · category · SKU …" for an item, empty when none is set. */
+const tags = (i) => [i.brand, i.category, i.sku && `SKU ${i.sku}`].filter(Boolean).join(' · ');
+const RETURN_PILL ={ pending: 'warn', good: 'done', damaged: 'idle' };
 const RETURN_STATE = { pending: 'returned · being inspected', good: 'returned · back in stock', damaged: 'returned · written off' };
 const PRIORITY_PILL = { low: 'idle', medium: 'warn', high: 'bad', critical: 'bad' };
 const PRIORITY_LABEL = { low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' };
@@ -47,7 +49,7 @@ function RequestDialog({ me, items, onClose, onDone }) {
       <form className="person-form" onSubmit={submit}>
         <label className="field"><span>Item</span>
           <select value={itemId} onChange={(e) => setItemId(e.target.value)} required autoFocus>
-            {items.map((i) => <option key={i.id} value={i.id}>{i.name} — {i.stock} in stock</option>)}
+            {items.map((i) => <option key={i.id} value={i.id}>{i.name}{i.brand ? ` (${i.brand})` : ''} — {i.stock} in stock</option>)}
           </select>
         </label>
         {item?.description && <small className="dim">{item.description}</small>}
@@ -199,6 +201,7 @@ function DecideDialog({ me, mode, request: r, stock, onClose, onDone }) {
 function ItemDialog({ me, item, onClose, onDone }) {
   const [form, setForm] = useState({
     name: item?.name || '', description: item?.description || '', stock: item?.stock ?? 0, active: item?.active ?? true,
+    brand: item?.brand || '', category: item?.category || '', sku: item?.sku || '',
   });
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -224,9 +227,20 @@ function ItemDialog({ me, item, onClose, onDone }) {
         <label className="field"><span>Description (optional)</span>
           <textarea rows={2} maxLength={500} value={form.description} onChange={set('description')} />
         </label>
-        <label className="field"><span>In stock</span>
-          <input type="number" min={0} step={1} required value={form.stock} onChange={set('stock')} />
-        </label>
+        <div className="form-grid">
+          <label className="field"><span>Brand (optional)</span>
+            <input maxLength={60} value={form.brand} onChange={set('brand')} placeholder="e.g. T-Motor" />
+          </label>
+          <label className="field"><span>Category (optional)</span>
+            <input maxLength={60} value={form.category} onChange={set('category')} placeholder="e.g. Propellers" />
+          </label>
+          <label className="field"><span>SKU (optional)</span>
+            <input maxLength={60} value={form.sku} onChange={set('sku')} placeholder="stock-keeping code" />
+          </label>
+          <label className="field"><span>In stock</span>
+            <input type="number" min={0} step={1} required value={form.stock} onChange={set('stock')} />
+          </label>
+        </div>
         {item && (
           <label className={`role-pick ${form.active ? 'on' : ''}`}><input type="checkbox" checked={form.active} onChange={set('active')} />
             <span>Available to request (untick to retire it; its history stays)</span></label>
@@ -361,7 +375,8 @@ function InchargeDesk({ me, flash, setError }) {
             <tbody>
               {data.items.map((i) => (
                 <tr key={i.id}>
-                  <td><b>{i.name}</b>{i.description && <small className="sub">{i.description}</small>}</td>
+                  <td><b>{i.name}</b>{tags(i) && <small className="sub">{tags(i)}</small>}
+                    {i.description && <small className="sub">{i.description}</small>}</td>
                   <td className={`mono strong ${i.stock === 0 ? 'pay-rejected' : ''}`}>{i.stock}</td>
                   <td className="mono">{i.pending || '—'}</td>
                   <td><span className={`pill ${i.active ? 'live' : 'idle'}`}>{i.active ? 'available' : 'retired'}</span></td>
