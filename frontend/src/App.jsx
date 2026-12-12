@@ -14,7 +14,7 @@ import { NotificationBell } from './notify.jsx';
 import { EmployeeInventory, OpsInventory } from './inventory.jsx';
 import { OrgChart } from './orgchart.jsx';
 import { ExpensesTab } from './expenses.jsx';
-import { Issues } from './issues.jsx';
+import { Mailbox } from './mailbox.jsx';
 import { PhotoUpload, ProfileMenu } from './profile.jsx';
 
 const TOKEN_KEY = 'attendance_token';
@@ -301,11 +301,16 @@ function EmployeeView({ me, ctx }) {
     catch (e) { setError(e.message); }
   }, [me.token]);
 
+  const [mailUnread, setMailUnread] = useState(0);
+  const loadMail = useCallback(() => {
+    call('GET', '/api/mail/unread', null, me.token).then((d) => setMailUnread(d.unread || 0)).catch(() => {});
+  }, [me.token]);
+
   useEffect(() => {
-    load(); loadMbo();
-    const t = setInterval(() => { load(); loadMbo(); }, 30000); // live-ish updates
+    load(); loadMbo(); loadMail();
+    const t = setInterval(() => { load(); loadMbo(); loadMail(); }, 30000); // live-ish updates
     return () => clearInterval(t);
-  }, [load, loadMbo]);
+  }, [load, loadMbo, loadMail]);
   const mboWaiting = mbos.filter((t) => t.status === 'open' && t.waitingOn === 'employee').length;
 
   const days = useMemo(() => groupByDay(punches), [punches]);
@@ -337,11 +342,11 @@ function EmployeeView({ me, ctx }) {
              { key: 'payslips', label: 'Payslips', icon: 'money' },
              { key: 'inventory', label: 'Inventory', icon: 'box' },
              { key: 'expenses', label: 'Expenses', icon: 'money' },
-             { key: 'issues', label: 'Issues', icon: 'chat' },
+             { key: 'mailbox', label: 'Mailbox', icon: 'mail', count: mailUnread },
              { key: 'org', label: 'Org chart', icon: 'org' },
            ]}
-           subtitle={{ home: greeting(), leave: 'Leave tracking', mbo: 'Weekly objectives & conversations', payslips: 'Payroll', inventory: 'Items & assets', org: 'Who reports to whom' }[tab] || 'Personal history'}
-           title={{ home: name, leave: 'My leave', mbo: 'My objectives', payslips: 'My payslips', inventory: 'Inventory', org: 'Org chart' }[tab] || 'My punch history'}>
+           subtitle={{ home: greeting(), leave: 'Leave tracking', mbo: 'Weekly objectives & conversations', payslips: 'Payroll', inventory: 'Items & assets', expenses: 'Claims & reimbursements', mailbox: 'Messages · To, Cc & Bcc by name', org: 'Who reports to whom' }[tab] || 'Personal history'}
+           title={{ home: name, leave: 'My leave', mbo: 'My objectives', payslips: 'My payslips', inventory: 'Inventory', expenses: 'My expenses', mailbox: 'Mailbox', org: 'Org chart' }[tab] || 'My punch history'}>
       <Toasts error={error} onClose={() => setError(null)} />
 
       {tab === 'home' && <LeaveBalance me={me} />}
@@ -350,7 +355,7 @@ function EmployeeView({ me, ctx }) {
       {tab === 'payslips' && <EmployeePayslips me={me} />}
       {tab === 'inventory' && <EmployeeInventory me={me} />}
       {tab === 'expenses' && <ExpensesTab me={me} />}
-      {tab === 'issues' && <Issues me={me} />}
+      {tab === 'mailbox' && <Mailbox me={me} onUnread={setMailUnread} />}
       {tab === 'org' && <OrgChart me={me} />}
 
       {!linked && (tab === 'home' || tab === 'log') && (
@@ -851,18 +856,19 @@ function OpsView({ me, ctx, scope }) {
     payroll: ['Payroll', isDirector ? 'Salaries, holidays & monthly runs' : 'Your team · finalized months'],
     inventory: ['Inventory', isDirector ? 'Everyone · who asked and received' : 'Your team · who asked and received'],
     expenses: ['Expenses', isDirector ? 'Everyone · approve, then an accountant pays' : 'Your team · approve, then an accountant pays'],
-    issues: ['Issues', isDirector ? 'Everyone · open and resolved' : 'Your team · open and resolved'],
+    mailbox: ['Mailbox', 'Messages · To, Cc & Bcc by name'],
     org: ['Org chart', 'Who reports to whom'],
   };
   const mboWaiting = mbos.filter((t) => myTurn(t, me)).length;
   const pendingLeave = leaves.filter((r) => r.status === 'pending' && r.accountId !== me.id).length;
-  // badges: claims awaiting this person's decision, open issues in view (refreshed when the tab changes)
-  const [waiting, setWaiting] = useState({ expenses: 0, issues: 0 });
+  // badges: claims awaiting this person's decision, unread mail (refreshed when the tab changes)
+  const [waiting, setWaiting] = useState({ expenses: 0, mail: 0 });
+  const setMailUnread = useCallback((n) => setWaiting((w) => (w.mail === n ? w : { ...w, mail: n })), []);
   useEffect(() => {
-    Promise.all([call('GET', `/api/expenses?as=${scope}`, null, me.token), call('GET', `/api/issues?as=${scope}`, null, me.token)])
-      .then(([e, i]) => setWaiting({
+    Promise.all([call('GET', `/api/expenses?as=${scope}`, null, me.token), call('GET', '/api/mail/unread', null, me.token)])
+      .then(([e, m]) => setWaiting({
         expenses: (e.expenses || []).filter((r) => r.status === 'pending' && r.accountId !== me.id).length,
-        issues: (i.issues || []).filter((x) => x.status !== 'resolved').length,
+        mail: m.unread || 0,
       }))
       .catch(() => {});
   }, [me.token, me.id, scope, tab]);
@@ -879,7 +885,7 @@ function OpsView({ me, ctx, scope }) {
              { key: 'payroll', label: 'Payroll', icon: 'money' },
              { key: 'inventory', label: 'Inventory', icon: 'box' },
              { key: 'expenses', label: 'Expenses', icon: 'money', count: waiting.expenses },
-             { key: 'issues', label: 'Issues', icon: 'chat', count: waiting.issues },
+             { key: 'mailbox', label: 'Mailbox', icon: 'mail', count: waiting.mail },
              { key: 'org', label: 'Org chart', icon: 'org' },
            ]}
            actions={isDirector ? <>
@@ -1030,7 +1036,7 @@ function OpsView({ me, ctx, scope }) {
       {tab === 'payroll' && <OpsPayroll me={me} isDirector={isDirector} people={people} />}
       {tab === 'inventory' && <OpsInventory me={me} isDirector={isDirector} people={people} />}
       {tab === 'expenses' && <ExpensesTab me={me} scope={scope} people={people} />}
-      {tab === 'issues' && <Issues me={me} scope={scope} />}
+      {tab === 'mailbox' && <Mailbox me={me} onUnread={setMailUnread} />}
       {tab === 'org' && <OrgChart me={me} isDirector={isDirector} />}
 
       {editing && (

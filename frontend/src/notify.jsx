@@ -12,7 +12,7 @@ const ICON = {
   onduty: 'pin', 'onduty-decided': 'pin',
   recommendation: 'money', salary: 'money', mbo: 'chat', overtime: 'bolt', 'overtime-decided': 'bolt',
   inventory: 'box', 'inventory-approved': 'box', 'inventory-decided': 'box',
-  expense: 'money', 'expense-decided': 'money', 'expense-receive': 'money', 'expense-pay': 'money', issue: 'chat',
+  expense: 'money', 'expense-decided': 'money', 'expense-receive': 'money', 'expense-pay': 'money', mail: 'mail',
 };
 
 export function NotificationBell({ me, role, onGo }) {

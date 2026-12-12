@@ -32,7 +32,7 @@ web-dashboard/
 │       ├── overtime/Overtime{Controller,Service,Repository}.java  overtime claims and approvals (quarter-day tiers)
 │       ├── inventory/Inventory{Controller,Service,Repository}.java  items, stock, item requests, returns, in-charges
 │       ├── expense/Expense{Controller,Service,Repository}.java  expense claims, receipts, accountants, receiver
-│       ├── issue/Issue{Controller,Service,Repository}.java  issues / complaints and their status history
+│       ├── mail/Mail{Controller,Service,Repository}.java  the mailbox: messages by name, To / Cc / Bcc
 │       └── photo/Photo{Controller,Service,Repository}.java  employee profile photos (100 KB max per person)
 ├── tools/parity/        API snapshot + diff (see Testing)
 └── frontend/            React 19 + Vite 6 (Node 22, see .nvmrc)
@@ -78,7 +78,7 @@ your database; without an agent the dashboard shows it as offline.
 ### Testing
 
 ```bash
-cd backend && ./mvnw -q test      # unit tests: pay (PayrollRules.compute), leave day counting, overtime bands
+cd backend && ./mvnw -q test      # unit tests: pay (PayrollRules.compute), leave day counting, overtime bands, mail To/Cc/Bcc
 ```
 
 **API parity check** (for backend changes that must not change any response):
@@ -474,7 +474,8 @@ on-field requests, payroll recommendations / proposals and MBOs on your turn, fo
 can decide for; as an employee: MBOs on your turn and your own leave / punch
 fixes / on-field requests decided in the last week, and items approved for them to confirm (or
 declined in the last week). An inventory in-charge also gets pending item
-requests in every role. In every role it also lists your own days with
+requests in every role. In every role it also lists your newest unread
+messages ("Message from …", with "· cc" / "· bcc" when you weren't in To) and your own days with
 a missing punch ("You didn't punch properly"); clicking one opens your
 employee Punch history, where the fix is requested. It is worked out on each request (no stored
 read state) and refreshes every 30 s; clicking an item opens its tab.
@@ -555,24 +556,34 @@ accountants and the claimant's managers.
 | POST | `/api/expenses/accountants` | director | `{accountId}` (an active account) |
 | DELETE | `/api/expenses/accountants/{accountId}` | director | removes them from the list |
 
-**Issues:** anyone signed in registers an issue or complaint on the **Issues**
-tab: subject, against (a person or department), description and optionally a
-person to handle it. It starts **on hold**, moves to **in progress** and ends
-**resolved**; each change is kept with who made it, when and an optional
-comment. An issue is seen and updated by a director, the person who raised it,
-the person it's assigned to and the issuer's reporting managers. On My
-dashboard the tab shows the issues you raised and "Assigned to you"; on the
-manager dashboard the team's issues plus the ones assigned to you, on the
-director dashboard all, with the open ones first and their number on the tab.
-The bell tells the assignee about an unresolved issue.
+**Mailbox:** everyone has a **Mailbox** tab (the same one on every dashboard)
+to message anyone active in the company. Recipients are picked **by name**
+(type a few letters, click the person or press Enter); nobody types an email
+address. Each person goes in **To**, **Cc** (a copy; everyone on the message
+sees who got it) or **Bcc** (a hidden copy). At least one person in To, at most
+100 people in all, not yourself; someone picked twice is kept in the first field
+(To before Cc before Bcc). Subject up to 200 characters, message up to 10,000.
+
+A message is seen only by its sender and its recipients. To and Cc show to all
+of them; **Bcc shows only to the sender**, and each Bcc recipient sees just
+themselves there ("You got this as Bcc"). **Reply** answers the sender,
+**Reply all** the sender plus To and Cc (never Bcc; a Bcc recipient is warned
+that replying to all shows the others they got it). A reply joins the
+conversation of the message it answers (subject "Re: …" unless you write one),
+and each person sees only the messages of a conversation they sent or received,
+so someone Bcc'd on the first message doesn't see replies they weren't on.
+Inbox and Sent list conversations, newest first. Opening one marks what you
+received in it as read; the unread count shows on the tab and in the bell.
+Messages are never edited or deleted. The old Issues tab is gone; its tables
+(`issues`, `issue_comments`, empty) are left in the database, unused.
 
 | Method | Path | Who | Body / result |
 | ------ | ---- | --- | ------------- |
-| GET  | `/api/issues?as=employee\|manager\|director` | signed in (a role you hold) | `{issues}` for that dashboard: raised by or assigned to you (employee); reportees' + assigned to you (manager); all (director). Without `as`: all you may see |
-| GET  | `/api/issues/{id}` | see above | `{issue, comments}` (the status history) |
-| POST | `/api/issues` | signed in | `{subject, against, description?, assignedTo?}` → `{id}` |
-| POST | `/api/issues/{id}/status` | see above | `{status: hold \| on \| resolved, comment?}` |
-| POST | `/api/issues/{id}/resolve` | see above | marks it resolved |
+| GET  | `/api/mail?box=inbox\|sent` | signed in | `{messages, unread}`: what you received (inbox, the default) or sent, newest first (500 at most), each `{id, threadId, senderId, senderName, subject, body (first 200 characters), sentAt, kind, unread, to, cc, bcc}`; `kind` = how it reached you (`to` / `cc` / `bcc`, null when you sent it); `to` / `cc` / `bcc` are `[{id, name}]`, and `bcc` lists everyone only for the sender, else just you if you were Bcc'd |
+| GET  | `/api/mail/unread` | signed in | `{unread}` |
+| GET  | `/api/mail/{id}` | sender or a recipient of a message in it | the conversation of message `id`: `{id, subject, messages}`, oldest first, only the ones you sent or received, bodies in full; 403 when you're on none of them |
+| POST | `/api/mail` | signed in | `{to, cc?, bcc?: [account ids], subject, body, replyTo?}` → `{id, threadId}`. With `replyTo` (a message you sent or received) it joins that conversation and a blank subject becomes "Re: …". 400 for no one in To, yourself, someone not active, a missing subject or message |
+| POST | `/api/mail/{id}/read` | signed in | marks what you received in the conversation of message `id` as read → `{read}` (how many were unread) |
 
 **Missed punches:** a past day with an odd number of device punches (checked in
 but never out, or out without an in) counts as incomplete. For the last 31 days
@@ -627,7 +638,8 @@ can start first. If you change one, change the other repo too.
 | `overtime_claims` — overtime claims and approvals (reads `punches`, `punch_fixes`) | dashboard | dashboard |
 | `inventory_incharges`, `inventory_items`, `inventory_requests`, `inventory_returns` — items, stock, item requests and returns | dashboard | dashboard |
 | `expense_accountants`, `expense_requests`, `expense_attachments` — expense claims, receipts and who pays them | dashboard | dashboard |
-| `issues`, `issue_comments` — issues and their status history | dashboard | dashboard |
+| `mail_messages`, `mail_recipients` — the mailbox: messages and who got each one (To / Cc / Bcc, read time) | dashboard | dashboard |
+| `issues`, `issue_comments` — the old Issues tab (replaced by the mailbox; left in place, unused) | — | — |
 
 ## Local dev with production data
 

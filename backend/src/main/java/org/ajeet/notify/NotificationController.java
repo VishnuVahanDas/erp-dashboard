@@ -5,8 +5,8 @@ import org.ajeet.attendance.PunchFixService;
 import org.ajeet.auth.AuthService;
 import org.ajeet.expense.ExpenseService;
 import org.ajeet.inventory.InventoryService;
-import org.ajeet.issue.IssueService;
 import org.ajeet.leave.LeaveService;
+import org.ajeet.mail.MailService;
 import org.ajeet.mbo.MboService;
 import org.ajeet.onduty.OnDutyService;
 import org.ajeet.overtime.OvertimeService;
@@ -42,12 +42,12 @@ class NotificationController {
     private final OvertimeService overtime;
     private final InventoryService inventory;
     private final ExpenseService expenses;
-    private final IssueService issues;
+    private final MailService mail;
     private final OnDutyService onDuty;
 
     NotificationController(AuthService auth, LeaveService leave, MboService mbo, PayrollService payroll,
                            PunchFixService punchFixes, OvertimeService overtime, InventoryService inventory,
-                           ExpenseService expenses, IssueService issues, OnDutyService onDuty) {
+                           ExpenseService expenses, MailService mail, OnDutyService onDuty) {
         this.auth = auth;
         this.leave = leave;
         this.mbo = mbo;
@@ -56,7 +56,7 @@ class NotificationController {
         this.overtime = overtime;
         this.inventory = inventory;
         this.expenses = expenses;
-        this.issues = issues;
+        this.mail = mail;
         this.onDuty = onDuty;
     }
 
@@ -82,7 +82,7 @@ class NotificationController {
      * decided in the last 7 days and items
      * approved for them to confirm, expenses paid to them and their decided
      * claims. In every role an accountant gets claims to pay, anyone gets
-     * unresolved issues assigned to them, and an inventory in-charge gets pending
+     * their newest unread messages, and an inventory in-charge gets pending
      * item requests in every role. Each item
      * names the tab the dashboard should open.
      */
@@ -182,14 +182,15 @@ class NotificationController {
                     out.add(item("expense", r.id(), "Expense claim · " + r.name(),
                             rupees(r.amount()) + " · " + r.type(), "expenses", r.createdAt()));
         }
-        // accountants pay approved claims (never their own), and issues reach whoever they're assigned to, in every role
+        // accountants pay approved claims (never their own), and unread mail reaches its recipient, in every role
         if (expenses.isAccountant(me))
             for (ExpenseService.ExpenseRequest r : expenses.toPay())
                 if (r.accountId() != me && r.receiverId() != me)
                     out.add(item("expense-pay", r.id(), "Expense to pay · " + r.name(),
                             rupees(r.amount()) + " · " + r.type() + " · approved by " + r.approverName(), "expenses", r.approvedAt()));
-        for (IssueService.Issue i : issues.assignedOpen(me))
-            out.add(item("issue", i.id(), "Issue assigned to you", i.subject() + " · raised by " + i.creatorName(), "issues", i.updatedAt()));
+        for (MailService.Message m : mail.unreadForBell(me))
+            out.add(item("mail", m.id(), "Message from " + m.senderName() + ("to".equals(m.kind()) ? "" : " · " + m.kind()),
+                    m.subject(), "mailbox", m.sentAt()));
         // an inventory in-charge decides requests from the Inventory tab of every dashboard
         if (inventory.isIncharge(me))
             for (InventoryService.Request r : inventory.all())

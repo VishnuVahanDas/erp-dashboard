@@ -70,10 +70,12 @@ backend/   Java 25, Spring Boot 4.1 (webmvc, jdbc, actuator), Maven wrapper
                                  (expense_accountants, like the inventory in-charges), not a role, and never pay
                                  a claim that is theirs or pays them; GET ?as=<role> lists what that dashboard
                                  shows (like the bell)
-    issue/Issue{Controller,Service,Repository}  /issues/* complaints: hold / on / resolved, history in
-                                 issue_comments; seen by director, issuer, assignee, issuer's managers;
-                                 GET ?as=<role> per dashboard
-  src/test/java/org/ajeet/       unit tests for the pay, leave and overtime rules
+    mail/Mail{Controller,Service,Repository}  /mail/* the mailbox: messages to people picked by name (account
+                                 ids) as To / Cc / Bcc; only sender + recipients see a message, Bcc only the
+                                 sender (and each Bcc person themselves), MailService.visible; replies join
+                                 the thread (thread_id), each person sees only their messages of it; append-
+                                 only, read_at per recipient. Replaced issue/ (its tables stay, unused)
+  src/test/java/org/ajeet/       unit tests for the pay, leave, overtime and mail (To / Cc / Bcc) rules
 tools/parity/  API snapshot + diff, to prove a backend refactor changes no response
 frontend/  React 19 + Vite 6, plain JSX, no router or state library
   src/App.jsx    shell, login, role dashboards, attendance views
@@ -97,7 +99,8 @@ frontend/  React 19 + Vite 6, plain JSX, no router or state library
   src/expenses.jsx  Expenses tab, scope = dashboard: own claims + money to confirm (employee), decision queue +
                  team / all history (manager / director), "to pay" queue for an accountant anywhere,
                  accountants list (director)
-  src/issues.jsx    Issues tab, scope = dashboard: open issues first, register, status + comment history
+  src/mailbox.jsx   Mailbox tab (same on every dashboard): Inbox / Sent as conversations, compose with
+                 by-name pickers for To / Cc / Bcc (PeoplePicker over usePeople), Reply / Reply all
   src/notify.jsx   notifications bell (GET /api/notifications)
   src/calendar.jsx  My calendar on the employee's My dashboard: holidays, leave and attendance per day;
                  its day rules copy PayrollRules (SHIFT_MIN, HALF_DAY_REQUIRED_MIN, GRACE_MIN), so change both together
@@ -165,8 +168,12 @@ docker-compose.yml  db (postgres:17) + backend + web (nginx), project name pinne
   new endpoint must enforce this scoping on the server, not just in the UI.
   Directors report to nobody: `AuthService` refuses reporting lines for a
   director and clears them when someone becomes one.
-- **Audit trails are append-only.** MBO entries are never edited or deleted,
-  and leave decisions record who decided and when. Keep it that way.
+- **Audit trails are append-only.** MBO entries and mail messages are never
+  edited or deleted, and leave decisions record who decided and when. Keep it
+  that way.
+- **Bcc stays hidden on the server.** `MailService.visible` decides what each
+  person sees of a message's recipients; never send the full Bcc list to anyone
+  but the sender, and keep its unit test (`MailRulesTest`) passing.
 - **Time:** punch times are device-local wall-clock times (`LocalDateTime`, no
   zone). Created/decided timestamps are `TIMESTAMPTZ` with `now()` in UTC.
   Don't mix the two.
@@ -205,8 +212,8 @@ docker compose up -d --build                      # full stack as in production 
 ```
 
 Before committing:
-- `cd backend && ./mvnw -q test` must pass: unit tests for the pay, leave and
-  overtime rules (`backend/src/test/`). Change a rule → change its test in the
+- `cd backend && ./mvnw -q test` must pass: unit tests for the pay, leave,
+  overtime and mail rules (`backend/src/test/`). Change a rule → change its test in the
   same commit, and say why in the message.
 - `cd backend && ./mvnw -q -DskipTests package` must succeed.
 - `cd frontend && npm run build` must succeed.
