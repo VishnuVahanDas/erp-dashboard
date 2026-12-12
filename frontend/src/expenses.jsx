@@ -95,7 +95,7 @@ function ClaimCard({ r, me, setError, children }) {
       <div className="who"><Avatar label={r.name} accountId={r.accountId} /><span>{r.name}<small>submitted {fmtStamp(r.createdAt)}</small></span></div>
       <div className="leave-what"><b>{rs(r.amount)}</b><span className="muted">{r.type}</span></div>
       {r.remark && <p title={r.remark}>{r.remark}</p>}
-      <small className="sub">Pay to {r.receiverName}{r.approverName ? ` · approved by ${r.approverName}` : ''}</small>
+      {r.approverName && <small className="sub">Approved by {r.approverName}</small>}
       <div className="leave-act">
         <button className="btn ghost small" onClick={() => openReceipt(me, r, setError)}>Bill</button>
         {children}
@@ -359,12 +359,6 @@ function ExpenseSubmitDialog({ me, people, onClose, onDone }) {
         </label>
         <label className="field"><span>Remark / project</span>
           <input type="text" placeholder="e.g. Site visit" value={remark} onChange={(e) => setRemark(e.target.value)} />
-        </label>
-        <label className="field"><span>Pay to (who gets reimbursed)</span>
-          <select value={receiverId} onChange={(e) => setReceiverId(e.target.value)} required>
-            <option value="">Select person…</option>
-            {people?.map((p) => <option key={p.id} value={p.id}>{p.name}{p.id === me.id ? ' (you)' : ''}</option>)}
-          </select>
         </label>
         <label className="field"><span>Bill / receipt (optional, up to 5 MB)</span>
           <input type="file" onChange={(e) => setFile(e.target.files?.[0])} accept="image/*,.pdf" />

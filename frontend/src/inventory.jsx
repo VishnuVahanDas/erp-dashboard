@@ -446,19 +446,19 @@ export function EmployeeInventory({ me }) {
           </div>
         )}
         {delivered.length > 0 && (
-          <details className="pay-history" style={{ marginTop: '1em' }}>
-            <summary><b>Items received</b> ({delivered.length})</summary>
+          <div className="missing-box ot-box" style={{ marginTop: '1em' }}>
+            <b><Icon name="box" size={15} />Items received</b>
             <ul className="perf-list">
               {delivered.map((r) => (
                 <li key={r.id}>
                   <span><b>{what(r)}</b><small>received {fmtStamp(r.deliveredAt)}</small></span>
                   {r.returnState
                     ? <span className={`pill ${RETURN_PILL[r.returnState]}`}>{RETURN_STATE[r.returnState]}</span>
-                    : <button className="btn ghost small" onClick={() => setReturning(r)}>Return</button>}
+                    : <button className="btn primary small" onClick={() => setReturning(r)}><Icon name="minus" size={14} />Return</button>}
                 </li>
               ))}
             </ul>
-          </details>
+          </div>
         )}
         {!data.requests.length ? <p className="dim">You haven’t asked for anything yet. The inventory in-charge approves requests; you confirm when you receive the item.</p> : (
           <ul className="perf-list">
