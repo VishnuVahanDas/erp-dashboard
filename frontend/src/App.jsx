@@ -8,10 +8,14 @@ import { EmployeeMbo, OpsMbo, myTurn } from './mbo.jsx';
 import { EmployeePayslips, OpsPayroll } from './payroll.jsx';
 import { PersonDialog, TeamsView } from './team.jsx';
 import { MyPunchFixes, PunchFixQueue } from './punchfix.jsx';
+import { MyOnField, OnFieldHistory, OnFieldQueue, onFieldFor, pendingOnField } from './onduty.jsx';
 import { WorkCalendar } from './calendar.jsx';
 import { NotificationBell } from './notify.jsx';
 import { EmployeeInventory, OpsInventory } from './inventory.jsx';
 import { OrgChart } from './orgchart.jsx';
+import { ExpensesTab } from './expenses.jsx';
+import { Mailbox } from './mailbox.jsx';
+import { PhotoUpload, ProfileMenu } from './profile.jsx';
 
 const TOKEN_KEY = 'attendance_token';
 const roleKey = (id) => `vyom_role_${id}`;
@@ -50,10 +54,11 @@ function Clock() {
 
 
 function RoleSwitch({ roles, role, onSwitch }) {
-  if (roles.length < 2) return null;
+  const dashboards = ROLE_ORDER.filter((r) => roles.includes(r));
+  if (dashboards.length < 2) return null;
   return (
     <div className="role-switch" role="tablist" aria-label="Switch dashboard role">
-      {roles.map((r) => (
+      {dashboards.map((r) => (
         <button key={r} role="tab" aria-selected={r === role} className={r === role ? 'active' : ''}
                 title={`Switch to ${ROLE_META[r].label} dashboard`} onClick={() => onSwitch(r)}>
           <Icon name={ROLE_META[r].icon} size={15} /><span>{ROLE_META[r].label}</span>
@@ -110,6 +115,7 @@ function Shell({ me, ctx, nav, tab, setTab, title, subtitle, actions, children }
             <NotificationBell me={me} role={ctx.role}
                               onGo={(t, as) => (as && as !== ctx.role ? ctx.switchRole(as, t) : setTab(t))} />
             <Clock />
+            <ProfileMenu me={me} onPhotoChange={() => window.location.reload()} />
             {actions}
           </div>
         </header>
@@ -138,8 +144,9 @@ function AgentChip({ agent }) {
   );
 }
 
-/** How a punch was recorded; an approved missed-punch fix says who added it. */
+/** How a punch was recorded; an approved missed-punch fix says who added it, an on-field day where it was. */
 function ModeTag({ label, addedBy }) {
+  if (addedBy && label?.startsWith('On field')) return <span className="mode-tag duty" title={`Work outside the office, approved by ${addedBy}`}>{label}</span>;
   if (addedBy) return <span className="mode-tag manual" title="Not from the device: an approved missed-punch request">Added by {addedBy} on request</span>;
   const k = (label || '').toLowerCase();
   const cls = k.includes('face') ? 'face' : k.includes('card') ? 'card' : k.includes('finger') ? 'finger' : 'other';
@@ -272,6 +279,7 @@ function EmployeeView({ me, ctx }) {
   const [tab, setTab] = useState(ctx.startTab || 'home');
   const [punches, setPunches] = useState([]);
   const [myFixes, setMyFixes] = useState([]); // own punch-fix requests, from MyPunchFixes
+  const [myField, setMyField] = useState([]); // own on-field requests, from MyOnField
   const [error, setError] = useState(null);
   const linked = me.enrollNumber != null;
   // latest live request per day (the list is newest first), for the Note column
@@ -293,11 +301,16 @@ function EmployeeView({ me, ctx }) {
     catch (e) { setError(e.message); }
   }, [me.token]);
 
+  const [mailUnread, setMailUnread] = useState(0);
+  const loadMail = useCallback(() => {
+    call('GET', '/api/mail/unread', null, me.token).then((d) => setMailUnread(d.unread || 0)).catch(() => {});
+  }, [me.token]);
+
   useEffect(() => {
-    load(); loadMbo();
-    const t = setInterval(() => { load(); loadMbo(); }, 30000); // live-ish updates
+    load(); loadMbo(); loadMail();
+    const t = setInterval(() => { load(); loadMbo(); loadMail(); }, 30000); // live-ish updates
     return () => clearInterval(t);
-  }, [load, loadMbo]);
+  }, [load, loadMbo, loadMail]);
   const mboWaiting = mbos.filter((t) => t.status === 'open' && t.waitingOn === 'employee').length;
 
   const days = useMemo(() => groupByDay(punches), [punches]);
@@ -328,10 +341,12 @@ function EmployeeView({ me, ctx }) {
              { key: 'mbo', label: 'Objectives', icon: 'chat', count: mboWaiting },
              { key: 'payslips', label: 'Payslips', icon: 'money' },
              { key: 'inventory', label: 'Inventory', icon: 'box' },
+             { key: 'expenses', label: 'Expenses', icon: 'money' },
+             { key: 'mailbox', label: 'Mailbox', icon: 'mail', count: mailUnread },
              { key: 'org', label: 'Org chart', icon: 'org' },
            ]}
-           subtitle={{ home: greeting(), leave: 'Leave tracking', mbo: 'Weekly objectives & conversations', payslips: 'Payroll', inventory: 'Items & assets', org: 'Who reports to whom' }[tab] || 'Personal history'}
-           title={{ home: name, leave: 'My leave', mbo: 'My objectives', payslips: 'My payslips', inventory: 'Inventory', org: 'Org chart' }[tab] || 'My punch history'}>
+           subtitle={{ home: greeting(), leave: 'Leave tracking', mbo: 'Weekly objectives & conversations', payslips: 'Payroll', inventory: 'Items & assets', expenses: 'Claims & reimbursements', mailbox: 'Messages · To, Cc & Bcc by name', org: 'Who reports to whom' }[tab] || 'Personal history'}
+           title={{ home: name, leave: 'My leave', mbo: 'My objectives', payslips: 'My payslips', inventory: 'Inventory', expenses: 'My expenses', mailbox: 'Mailbox', org: 'Org chart' }[tab] || 'My punch history'}>
       <Toasts error={error} onClose={() => setError(null)} />
 
       {tab === 'home' && <LeaveBalance me={me} />}
@@ -339,6 +354,8 @@ function EmployeeView({ me, ctx }) {
       {tab === 'mbo' && <EmployeeMbo me={me} threads={mbos} reload={loadMbo} />}
       {tab === 'payslips' && <EmployeePayslips me={me} />}
       {tab === 'inventory' && <EmployeeInventory me={me} />}
+      {tab === 'expenses' && <ExpensesTab me={me} />}
+      {tab === 'mailbox' && <Mailbox me={me} onUnread={setMailUnread} />}
       {tab === 'org' && <OrgChart me={me} />}
 
       {!linked && (tab === 'home' || tab === 'log') && (
@@ -404,6 +421,7 @@ function EmployeeView({ me, ctx }) {
       {tab === 'home' && <WorkCalendar me={me} days={days} linked={linked} />}
 
       {tab === 'log' && <MyPunchFixes me={me} onLoaded={setMyFixes} />}
+      {tab === 'log' && <MyOnField me={me} onLoaded={setMyField} />}
 
       {linked && tab === 'log' && (
         <section className="panel">
@@ -416,6 +434,7 @@ function EmployeeView({ me, ctx }) {
                     const added = list.filter((p) => p.addedBy);
                     const incomplete = list.length % 2 === 1 && d !== todayStr();
                     const fix = fixByDay[d];
+                    const field = onFieldFor(myField, d);
                     return (
                       <tr key={d} className={added.length ? 'manual-row' : ''}>
                         <td className="strong">{new Date(d).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' })}</td>
@@ -424,11 +443,13 @@ function EmployeeView({ me, ctx }) {
                         <td className="mono strong">{fmtDuration(list.length > 1 ? minutesBetween(list[0].time, list[list.length - 1].time) : 0)}</td>
                         <td><span className="count">{list.length}</span></td>
                         <td className="note-cell">{added.length
-                          ? <ModeTag addedBy={added[0].addedBy} />
+                          ? <ModeTag label={added[0].verifyLabel} addedBy={added[0].addedBy} />
                           : incomplete ? <span className="pay-flag">missing punch</span> : <span className="dim">—</span>}
                           {fix?.status === 'approved' && fix.decisionNote && <small className="sub">“{fix.decisionNote}”</small>}
                           {fix?.status === 'rejected' && <small className="sub">declined by {fix.decidedBy || '—'}{fix.decisionNote ? ` — “${fix.decisionNote}”` : ''}</small>}
-                          {fix?.status === 'pending' && <small className="sub">fix requested · waiting for approval</small>}</td>
+                          {fix?.status === 'pending' && <small className="sub">fix requested · waiting for approval</small>}
+                          {field?.status === 'pending' && <small className="sub">on field requested · waiting for approval</small>}
+                          {field?.status === 'rejected' && <small className="sub">on field declined by {field.decidedBy || '—'}{field.note ? ` — “${field.note}”` : ''}</small>}</td>
                       </tr>
                     );
                   })}
@@ -741,6 +762,14 @@ function OpsView({ me, ctx, scope }) {
     catch (e) { setError(e.message); }
   }, [me.token]);
 
+  // on-field requests (API: /api/on-duty), shown in Punch history next to the punches
+  const [onDuty, setOnDuty] = useState([]);
+  const [punchView, setPunchView] = useState('punches'); // Punch history: 'punches' | 'field'
+  const loadOnDuty = useCallback(async () => {
+    try { setOnDuty((await call('GET', isDirector ? '/api/on-duty/all' : '/api/on-duty/team', null, me.token)).requests || []); }
+    catch (e) { setError(e.message); }
+  }, [me.token, isDirector]);
+
   const loadMbo = useCallback(async () => {
     try {
       const d = await call('GET', isDirector ? '/api/mbo/all' : '/api/mbo/team', null, me.token);
@@ -784,11 +813,11 @@ function OpsView({ me, ctx, scope }) {
   }, [me.token, isDirector]);
 
   useEffect(() => {
-    load(); loadAgent(); loadLeave(); loadMbo(); loadFixes();
+    load(); loadAgent(); loadLeave(); loadMbo(); loadFixes(); loadOnDuty();
     // the agent auto-syncs in the background; keep the dashboard fresh
-    const t = setInterval(() => { load(); loadAgent(); loadLeave(); loadMbo(); loadFixes(); }, 20000);
+    const t = setInterval(() => { load(); loadAgent(); loadLeave(); loadMbo(); loadFixes(); loadOnDuty(); }, 20000);
     return () => clearInterval(t);
-  }, [load, loadAgent, loadLeave, loadMbo, loadFixes]);
+  }, [load, loadAgent, loadLeave, loadMbo, loadFixes, loadOnDuty]);
 
   const flash = (msg) => { setNotice(msg); setTimeout(() => setNotice(null), 5000); };
 
@@ -826,22 +855,37 @@ function OpsView({ me, ctx, scope }) {
     mbo: ['Objectives', isDirector ? 'Everyone · weekly objectives & conversations' : 'Your team · weekly objectives & conversations'],
     payroll: ['Payroll', isDirector ? 'Salaries, holidays & monthly runs' : 'Your team · finalized months'],
     inventory: ['Inventory', isDirector ? 'Everyone · who asked and received' : 'Your team · who asked and received'],
+    expenses: ['Expenses', isDirector ? 'Everyone · approve, then an accountant pays' : 'Your team · approve, then an accountant pays'],
+    mailbox: ['Mailbox', 'Messages · To, Cc & Bcc by name'],
     org: ['Org chart', 'Who reports to whom'],
   };
   const mboWaiting = mbos.filter((t) => myTurn(t, me)).length;
   const pendingLeave = leaves.filter((r) => r.status === 'pending' && r.accountId !== me.id).length;
+  // badges: claims awaiting this person's decision, unread mail (refreshed when the tab changes)
+  const [waiting, setWaiting] = useState({ expenses: 0, mail: 0 });
+  const setMailUnread = useCallback((n) => setWaiting((w) => (w.mail === n ? w : { ...w, mail: n })), []);
+  useEffect(() => {
+    Promise.all([call('GET', `/api/expenses?as=${scope}`, null, me.token), call('GET', '/api/mail/unread', null, me.token)])
+      .then(([e, m]) => setWaiting({
+        expenses: (e.expenses || []).filter((r) => r.status === 'pending' && r.accountId !== me.id).length,
+        mail: m.unread || 0,
+      }))
+      .catch(() => {});
+  }, [me.token, me.id, scope, tab]);
 
   return (
     <Shell me={me} ctx={ctx} tab={tab} setTab={setTab}
            title={titles[tab][0]} subtitle={titles[tab][1]}
            nav={[
              { key: 'today', label: isDirector ? 'Dashboard' : 'Team today', icon: 'radar' },
-             { key: 'all', label: isDirector ? 'Punch history' : 'Team punches', icon: 'log' },
+             { key: 'all', label: isDirector ? 'Punch history' : 'Team punches', icon: 'log', count: pendingOnField(onDuty, me) },
              { key: 'people', label: peopleLabel, icon: 'crew', count: isDirector ? 0 : headcount },
              { key: 'leave', label: 'Leave requests', icon: 'calendar', count: pendingLeave },
              { key: 'mbo', label: 'Objectives', icon: 'chat', count: mboWaiting },
              { key: 'payroll', label: 'Payroll', icon: 'money' },
              { key: 'inventory', label: 'Inventory', icon: 'box' },
+             { key: 'expenses', label: 'Expenses', icon: 'money', count: waiting.expenses },
+             { key: 'mailbox', label: 'Mailbox', icon: 'mail', count: waiting.mail },
              { key: 'org', label: 'Org chart', icon: 'org' },
            ]}
            actions={isDirector ? <>
@@ -911,7 +955,16 @@ function OpsView({ me, ctx, scope }) {
         </section>
       </>)}
 
+      {tab === 'all' && <OnFieldQueue me={me} requests={onDuty} reload={loadOnDuty} />}
       {tab === 'all' && (
+        <div className="role-picks pay-sections">
+          {[['punches', 'Punches'], ['field', `On field${onDuty.length ? ` (${onDuty.length})` : ''}`]].map(([k, label]) => (
+            <button key={k} className={`role-pick ${punchView === k ? 'on' : ''}`} onClick={() => setPunchView(k)}>{label}</button>
+          ))}
+        </div>
+      )}
+      {tab === 'all' && punchView === 'field' && <OnFieldHistory me={me} isDirector={isDirector} requests={onDuty} reload={loadOnDuty} />}
+      {tab === 'all' && punchView === 'punches' && (
         <section className="panel">
           <div className="toolbar">
             <label className="search"><Icon name="search" /><input placeholder="Search crew name or ID…" value={q} onChange={(e) => setQ(e.target.value)} /></label>
@@ -982,6 +1035,8 @@ function OpsView({ me, ctx, scope }) {
       {tab === 'mbo' && <OpsMbo me={me} isDirector={isDirector} threads={mbos} people={people} reload={loadMbo} />}
       {tab === 'payroll' && <OpsPayroll me={me} isDirector={isDirector} people={people} />}
       {tab === 'inventory' && <OpsInventory me={me} isDirector={isDirector} people={people} />}
+      {tab === 'expenses' && <ExpensesTab me={me} scope={scope} people={people} />}
+      {tab === 'mailbox' && <Mailbox me={me} onUnread={setMailUnread} />}
       {tab === 'org' && <OrgChart me={me} isDirector={isDirector} />}
 
       {editing && (

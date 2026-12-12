@@ -7,6 +7,7 @@ import org.springframework.stereotype.Repository;
 import java.sql.Date;
 import java.sql.Time;
 import java.sql.Types;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
@@ -84,6 +85,10 @@ class OvertimeRepository {
                 + "FROM (" + SPANS + " WHERE a.status = 'active' GROUP BY 1, 2) x(account_id, day, f, l) "
                 + "JOIN accounts a ON a.id = x.account_id "
                 + "WHERE " + where + " AND x.l - x.f >= make_interval(mins => ?) "
+                // Sundays and holidays need no claim: payroll pays work on them from the first hour
+                + "AND EXTRACT(ISODOW FROM x.day) <> 7 "
+                + (tableExists("payroll_holidays")
+                    ? "AND NOT EXISTS (SELECT 1 FROM payroll_holidays h WHERE h.day = x.day) " : "")
                 + "AND NOT EXISTS (SELECT 1 FROM overtime_claims o WHERE o.account_id = x.account_id "
                 + "    AND o.day = x.day AND o.status <> 'cancelled') "
                 + (tableExists("payroll_runs")
@@ -185,6 +190,13 @@ class OvertimeRepository {
 
     LocalDate today() {
         return db.sql("SELECT current_date").query(Date.class).single().toLocalDate();
+    }
+
+    /** A Sunday or a company holiday (payroll_holidays, when payroll has created it). */
+    boolean dayOff(LocalDate d) {
+        if (d.getDayOfWeek() == DayOfWeek.SUNDAY) return true;
+        return tableExists("payroll_holidays") && Boolean.TRUE.equals(
+                db.sql("SELECT EXISTS (SELECT 1 FROM payroll_holidays WHERE day = ?)").params(Date.valueOf(d)).query(Boolean.class).single());
     }
 
     private boolean tableExists(String table) {

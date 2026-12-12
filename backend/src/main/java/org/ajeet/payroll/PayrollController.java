@@ -43,14 +43,19 @@ class PayrollController {
         return Map.of("salaries", payroll.salaries(me));
     }
 
-    /** {accountId, basic, hra?, otherAllowance?, effectiveFrom}: a director, or a manager for a reportee; applies at once. */
+    /**
+     * {accountId, basic, hra?, otherAllowance?, effectiveFrom, employerPf?, gratuity?, variablePay?}: a director, or
+     * a manager for a reportee; applies at once. employerPf / gratuity a month (left out: the standard rates),
+     * variablePay a year.
+     */
     @PostMapping("/salaries")
     ResponseEntity<Map<String, Object>> addSalary(@CurrentAccount AuthService.Account me,
                                                   @RequestBody(required = false) byte[] raw) {
         Guard.requireAnyRole(me, AuthService.DIRECTOR, AuthService.MANAGER);
         JsonNode b = json.read(raw);
         PayrollService.Saved saved = payroll.addSalary(me, new PayrollService.SalaryInput(b.path("accountId").asLong(0),
-                number(b, "basic"), number(b, "hra"), number(b, "otherAllowance"), b.path("effectiveFrom").asString("")));
+                number(b, "basic"), number(b, "hra"), number(b, "otherAllowance"), b.path("effectiveFrom").asString(""),
+                optional(b, "employerPf"), optional(b, "gratuity"), optional(b, "variablePay")));
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);
         out.put("id", saved.id());
@@ -178,6 +183,18 @@ class PayrollController {
         return Map.of("ok", true);
     }
 
+    /** {bonus, pf, miscellaneous}: directors, draft months. */
+    @PostMapping("/runs/{month:\\d{4}-\\d{2}}/{id:\\d+}/deductions")
+    Map<String, Boolean> addDeductions(@CurrentAccount AuthService.Account me, @PathVariable String month,
+                                       @PathVariable String id, @RequestBody(required = false) byte[] raw) {
+        Guard.requireRole(me, AuthService.DIRECTOR);
+        YearMonth ym = PayrollService.month(month);
+        long accountId = Long.parseLong(id);
+        JsonNode b = json.read(raw);
+        payroll.addDeductions(ym, accountId, number(b, "bonus"), number(b, "pf"), number(b, "miscellaneous"));
+        return Map.of("ok", true);
+    }
+
     /** One person's months: directors all, managers their reportees' locked months, anyone their own. */
     @GetMapping("/person/{id:\\d+}")
     Map<String, List<PayrollService.Line>> person(@CurrentAccount AuthService.Account me, @PathVariable String id) {
@@ -187,5 +204,10 @@ class PayrollController {
     @GetMapping("/my")
     Map<String, List<PayrollService.Line>> my(@CurrentAccount AuthService.Account me) {
         return Map.of("payslips", payroll.myLines(me.id()));
+    }
+
+    /** A number the body may leave out (or send as null): null then. */
+    private static Double optional(JsonNode b, String field) {
+        return b.hasNonNull(field) ? number(b, field) : null;
     }
 }

@@ -3,9 +3,12 @@ package org.ajeet.notify;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import org.ajeet.attendance.PunchFixService;
 import org.ajeet.auth.AuthService;
+import org.ajeet.expense.ExpenseService;
 import org.ajeet.inventory.InventoryService;
 import org.ajeet.leave.LeaveService;
+import org.ajeet.mail.MailService;
 import org.ajeet.mbo.MboService;
+import org.ajeet.onduty.OnDutyService;
 import org.ajeet.overtime.OvertimeService;
 import org.ajeet.payroll.PayrollService;
 import org.ajeet.web.CurrentAccount;
@@ -15,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -37,9 +41,13 @@ class NotificationController {
     private final PunchFixService punchFixes;
     private final OvertimeService overtime;
     private final InventoryService inventory;
+    private final ExpenseService expenses;
+    private final MailService mail;
+    private final OnDutyService onDuty;
 
     NotificationController(AuthService auth, LeaveService leave, MboService mbo, PayrollService payroll,
-                           PunchFixService punchFixes, OvertimeService overtime, InventoryService inventory) {
+                           PunchFixService punchFixes, OvertimeService overtime, InventoryService inventory,
+                           ExpenseService expenses, MailService mail, OnDutyService onDuty) {
         this.auth = auth;
         this.leave = leave;
         this.mbo = mbo;
@@ -47,6 +55,9 @@ class NotificationController {
         this.punchFixes = punchFixes;
         this.overtime = overtime;
         this.inventory = inventory;
+        this.expenses = expenses;
+        this.mail = mail;
+        this.onDuty = onDuty;
     }
 
     /** One bell item. {@code as} is set only when the item belongs to another role than the one asked. */
@@ -67,8 +78,11 @@ class NotificationController {
     /**
      * Items waiting on this account, newest first. As a director: everything
      * they can decide; as a manager: their reportees'; as an employee: MBOs on
-     * their turn plus their own requests decided in the last 7 days and items
-     * approved for them to confirm. An inventory in-charge also gets pending
+     * their turn plus their own requests (leave, punch fix, on field, overtime)
+     * decided in the last 7 days and items
+     * approved for them to confirm, expenses paid to them and their decided
+     * claims. In every role an accountant gets claims to pay, anyone gets
+     * their newest unread messages, and an inventory in-charge gets pending
      * item requests in every role. Each item
      * names the tab the dashboard should open.
      */
@@ -91,6 +105,13 @@ class NotificationController {
                             f.day() + " · by " + f.decidedBy()
                                     + (f.decisionNote() == null || f.decisionNote().isBlank() ? "" : " - \"" + f.decisionNote() + "\""),
                             "log", f.decidedAt()));
+            for (OnDutyService.OnDuty r : onDuty.mine(me))
+                if (r.decidedAt() != null && r.decidedAt() > weekAgo && !r.status().equals("cancelled"))
+                    out.add(item("onduty-decided", r.id(),
+                            "On-field request " + (r.status().equals("rejected") ? "declined" : r.status()),
+                            range(r.from(), r.to()) + " · " + r.place() + " · by " + r.decidedBy()
+                                    + (r.note() == null || r.note().isBlank() ? "" : " - \"" + r.note() + "\""),
+                            "log", r.decidedAt()));
             for (OvertimeService.Claim c : overtime.mine(me))
                 if (c.selfRequested() && c.decidedAt() != null && c.decidedAt() > weekAgo && !c.status().equals("cancelled"))
                     out.add(item("overtime-decided", c.id(),
@@ -108,6 +129,22 @@ class NotificationController {
                                     + (r.decisionNote().isBlank() ? "" : " - \"" + r.decisionNote() + "\""),
                             "inventory", r.decidedAt()));
             }
+            for (ExpenseService.ExpenseRequest r : expenses.forReceiver(me))
+                out.add(item("expense-receive", r.id(), "Expense paid - confirm you received it",
+                        rupees(r.amount()) + " · " + r.type() + " · claimed by " + r.name(), "expenses", r.decidedAt()));
+            for (ExpenseService.ExpenseRequest r : expenses.forAccount(me)) {
+                if ("unpaid".equals(r.paidStatus())) {
+                    if (r.decidedAt() > weekAgo)
+                        out.add(item("expense-decided", r.id(), "Expense declined by accounts",
+                                rupees(r.amount()) + " · " + r.type() + " · by " + r.accountsName()
+                                        + (r.accountsNote().isBlank() ? "" : " - \"" + r.accountsNote() + "\""),
+                                "expenses", r.decidedAt()));
+                } else if (r.approvedAt() > weekAgo && !r.status().equals("pending"))
+                    out.add(item("expense-decided", r.id(), r.status().equals("cancelled") ? "Expense declined" : "Expense approved",
+                            rupees(r.amount()) + " · " + r.type() + " · by " + r.approverName()
+                                    + (r.approvalNote() == null || r.approvalNote().isBlank() ? "" : " - \"" + r.approvalNote() + "\""),
+                            "expenses", r.approvedAt()));
+            }
         } else {
             boolean director = as.equals(AuthService.DIRECTOR);
             // a manager-view only covers their reportees, even for someone who is also a director
@@ -121,6 +158,10 @@ class NotificationController {
             for (PunchFixService.PunchFix f : director ? punchFixes.all() : punchFixes.forTeam(me))
                 if (f.status().equals("pending") && inScope.test(f.accountId()))
                     out.add(item("fix", f.id(), "Punch fix · " + f.name(), f.day() + " · " + f.in() + "-" + f.out(), "today", f.createdAt()));
+            for (OnDutyService.OnDuty r : director ? onDuty.all() : onDuty.forTeam(me))
+                if (r.status().equals("pending") && inScope.test(r.accountId()))
+                    out.add(item("onduty", r.id(), "On-field request · " + r.name(),
+                            range(r.from(), r.to()) + " · " + r.place(), "all", r.appliedAt()));
             for (OvertimeService.Claim c : director ? overtime.all() : overtime.forTeam(me))
                 if (c.status().equals("pending") && inScope.test(c.accountId()))
                     out.add(item("overtime", c.id(), "Overtime claim · " + c.name(),
@@ -136,7 +177,20 @@ class NotificationController {
                 if (t.status().equals("open") && "manager".equals(t.waitingOn())
                         && (t.managerId() == null || t.managerId() == me))
                     out.add(item("mbo", t.id(), "Objective waiting on you · " + t.employeeName(), t.title(), "mbo", t.updatedAt()));
+            for (ExpenseService.ExpenseRequest r : director ? expenses.all() : expenses.forTeam(me))
+                if (r.status().equals("pending") && inScope.test(r.accountId()))
+                    out.add(item("expense", r.id(), "Expense claim · " + r.name(),
+                            rupees(r.amount()) + " · " + r.type(), "expenses", r.createdAt()));
         }
+        // accountants pay approved claims (never their own), and unread mail reaches its recipient, in every role
+        if (expenses.isAccountant(me))
+            for (ExpenseService.ExpenseRequest r : expenses.toPay())
+                if (r.accountId() != me && r.receiverId() != me)
+                    out.add(item("expense-pay", r.id(), "Expense to pay · " + r.name(),
+                            rupees(r.amount()) + " · " + r.type() + " · approved by " + r.approverName(), "expenses", r.approvedAt()));
+        for (MailService.Message m : mail.unreadForBell(me))
+            out.add(item("mail", m.id(), "Message from " + m.senderName() + ("to".equals(m.kind()) ? "" : " · " + m.kind()),
+                    m.subject(), "mailbox", m.sentAt()));
         // an inventory in-charge decides requests from the Inventory tab of every dashboard
         if (inventory.isIncharge(me))
             for (InventoryService.Request r : inventory.all())
@@ -161,8 +215,16 @@ class NotificationController {
         return out;
     }
 
+    private static String range(String from, String to) {
+        return from.equals(to) ? from : from + " to " + to;
+    }
+
     private static String days(double d) {
         return (d == Math.floor(d) ? String.valueOf((long) d) : String.valueOf(d)) + " day overtime";
+    }
+
+    private static String rupees(BigDecimal amount) {
+        return "Rs " + amount.stripTrailingZeros().toPlainString();
     }
 
     private static Item item(String kind, long id, String title, String detail, String tab, long at) {

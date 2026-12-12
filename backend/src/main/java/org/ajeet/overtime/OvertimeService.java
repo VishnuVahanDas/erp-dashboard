@@ -31,6 +31,10 @@ import java.util.List;
  * Only for months whose payroll isn't finalized; one open (pending or
  * approved) claim per person per day (a unique index, so it holds under
  * simultaneous requests); decisions only move a claim that is still pending.
+ *
+ * Sundays and company holidays are not claimed: any work on them is overtime from the first hour,
+ * paid by payroll in the same bands (PayrollRules.addDayOffWork). They aren't offered as available
+ * and new claims or grants for them are refused; an older open claim can still be decided.
  */
 @Service
 public class OvertimeService {
@@ -122,6 +126,7 @@ public class OvertimeService {
     @Transactional(rollbackFor = Exception.class)
     public long request(AuthService.Account who, String day, String reason) {
         LocalDate d = pastDay(day);
+        requireWorkingDay(d);
         String r = note(reason, "reason");
         requireOpenMonth(d);
         Span s = requireOvertime(who.id(), d);
@@ -166,6 +171,7 @@ public class OvertimeService {
             throw new Forbidden(accountId == who.id() ? "you can't approve your own overtime"
                     : "only a director or this person's manager can approve their overtime");
         LocalDate d = pastDay(day);
+        requireWorkingDay(d);
         String n = note(note, "note");
         requireOpenMonth(d);
         Span s = requireOvertime(accountId, d);
@@ -182,6 +188,13 @@ public class OvertimeService {
         } catch (DuplicateKeyException e) {
             throw new IllegalArgumentException("overtime for " + d + " is already waiting or approved");
         }
+    }
+
+    /** Work on a Sunday or holiday needs no claim: payroll pays it from the first hour (PayrollRules.addDayOffWork). */
+    private void requireWorkingDay(LocalDate d) {
+        if (repo.dayOff(d))
+            throw new IllegalArgumentException(d + " is a Sunday or holiday - work on it is paid as overtime from the "
+                    + "first hour automatically, no claim needed");
     }
 
     /** The day's span, or an error when it isn't at least a whole hour past 9:00 h. */

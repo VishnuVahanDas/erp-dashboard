@@ -42,10 +42,12 @@ const paths = {
   moon: <><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" /></>,
   monitor: <><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></>,
   chat: <><path d="M4 5h16v11H9l-5 4z" /><path d="M8 9h8M8 12.5h5" /></>,
+  mail: <><rect x="3" y="5" width="18" height="14" rx="2.5" /><path d="M3.8 7l8.2 6 8.2-6" /></>,
   money: <><rect x="2.5" y="6" width="19" height="12" rx="2" /><circle cx="12" cy="12" r="2.6" /><path d="M6 9.5v5M18 9.5v5" /></>,
   bell: <><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" /><path d="M10 20a2 2 0 0 0 4 0" /></>,
   box: <><path d="M3.5 7.5L12 3l8.5 4.5v9L12 21l-8.5-4.5z" /><path d="M3.5 7.5L12 12l8.5-4.5M12 12v9" /></>,
   org: <><rect x="9" y="3" width="6" height="5" rx="1.2" /><rect x="2.5" y="16" width="6" height="5" rx="1.2" /><rect x="15.5" y="16" width="6" height="5" rx="1.2" /><path d="M12 8v4M5.5 16v-4h13v4" /></>,
+  pin: <><path d="M12 21s-6.5-6-6.5-11.5a6.5 6.5 0 0 1 13 0C18.5 15 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" /></>,
   team: <><circle cx="12" cy="7" r="3" /><circle cx="5" cy="10" r="2.2" /><circle cx="19" cy="10" r="2.2" /><path d="M7 20c0-2.8 2.2-5 5-5s5 2.2 5 5M1.5 19c0-2 1.6-3.5 3.5-3.5M22.5 19c0-2-1.6-3.5-3.5-3.5" /></>,
 };
 
@@ -58,7 +60,22 @@ export function Icon({ name, size = 18 }) {
   );
 }
 
-export function Avatar({ label }) {
+export function Avatar({ label, accountId = null }) {
+  const [photoUrl, setPhotoUrl] = useState(null);
+
+  useEffect(() => {
+    if (!accountId) return;
+    fetch(`/api/photos/${accountId}`)
+      .then(r => r.ok ? r.blob() : null)
+      .then(blob => blob ? URL.createObjectURL(blob) : null)
+      .then(url => setPhotoUrl(url))
+      .catch(() => setPhotoUrl(null)); // 404 or network error: no photo, that's ok
+  }, [accountId]);
+
+  if (photoUrl) {
+    return <img className="avatar avatar-photo" src={photoUrl} alt={label} />;
+  }
+
   const text = (label || '?').replace(/@.*/, '');
   const parts = text.split(/[\s._-]+/).filter(Boolean);
   const ini = ((parts[0]?.[0] || '?') + (parts[1]?.[0] || '')).toUpperCase();
@@ -120,6 +137,18 @@ export async function call(method, url, body, token) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `${method} ${url} failed (${res.status})`);
   return data;
+}
+
+/** Active people ({id, name}, by name) for a "pick a person" list, from GET /api/org-chart (open to everyone signed in). */
+export function usePeople(token) {
+  const [people, setPeople] = useState([]);
+  useEffect(() => {
+    call('GET', '/api/org-chart', null, token)
+      .then((d) => setPeople((d.people || []).map((p) => ({ id: p.id, name: p.name }))
+        .sort((a, b) => a.name.localeCompare(b.name))))
+      .catch(() => setPeople([]));
+  }, [token]);
+  return people;
 }
 
 export function Toasts({ notice, error, onClose }) {

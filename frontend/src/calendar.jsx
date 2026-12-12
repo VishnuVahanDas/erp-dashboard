@@ -6,6 +6,9 @@ import { CATS, HALF, isShort, useHolidays } from './leave.jsx';
 
 // Mirrors PayrollRules: a working day needs an 8:30 h first-to-last span (10 minutes of grace);
 // approved leave lowers it (half-day: 4 h left; late/early of X h: 8:30 h - X h; full day: nothing).
+// Approved on-field days arrive in `days` as an in and an out (past days, from /api/attendance/my), so they
+// widen the span the same way payroll does. Any work on a Sunday or holiday is overtime from the first
+// hour (PayrollRules.addDayOffWork). The on-field requests themselves are shown in Punch history only.
 const SHIFT_MIN = 8 * 60 + 30;
 const HALF_DAY_REQUIRED_MIN = 4 * 60;
 const GRACE_MIN = 10;
@@ -44,6 +47,8 @@ function coveredMin(r) {
 const leaveDays = (r) => (!r.halfDay ? 1 : isShort(r.halfDay) ? r.hours / 8 : 0.5);
 
 const leaveText = (r) => `${CATS[r.category].label} leave${r.halfDay ? ` · ${HALF[r.halfDay]}${isShort(r.halfDay) ? ` ${r.hours} h` : ''}` : ''}`;
+/** An entry from an approved on-field request (verifyLabel "On field · place"), not from the device. */
+const isField = (p) => p.addedBy && p.verifyLabel?.startsWith('On field');
 
 /** Everything the calendar knows about one day. since: the first day with any punch. */
 function describe(d, { today, days, requests, holidays, linked, since }) {
@@ -64,7 +69,8 @@ function describe(d, { today, days, requests, holidays, linked, since }) {
   else if (d === today) kind = 'today';
   else if (!linked || !since || d < since) kind = 'none';
   else if (!list.length) kind = 'absent';
-  else if (list.length % 2 === 1) kind = 'missing';
+  // an odd count is fine when on-field work supplied the other punch
+  else if (list.length % 2 === 1 && !list.some(isField)) kind = 'missing';
   else kind = required - span > GRACE_MIN ? 'short' : 'present';
 
   return { d, kind, list, span, required, approved, pending, holiday, off, onBase: d === today && list.length % 2 === 1 };
@@ -200,8 +206,8 @@ function DayDialog({ x, onClose }) {
     missing: 'Only one punch for this day: the check-out (or check-in) is missing. Request a fix from Punch history.',
     absent: 'A working day with no punches and no approved leave.',
     leave: 'Covered by approved leave.',
-    holiday: 'Company holiday, a paid day off.',
-    sunday: 'Weekly off.',
+    holiday: x.span >= 60 ? 'Company holiday, paid: the time worked is paid as overtime too.' : 'Company holiday, a paid day off.',
+    sunday: x.span >= 60 ? 'Weekly off: the time worked is paid as overtime.' : 'Weekly off.',
     today: x.onBase ? 'You are on base right now.' : worked ? 'Signed out for now.' : 'No punch yet today.',
     future: 'Not counted yet.',
     none: 'No attendance is recorded for this day.',
@@ -241,7 +247,9 @@ function DayDialog({ x, onClose }) {
               <li key={i} className={i % 2 === 0 ? 'in' : 'out'}>
                 <b className="mono">{hhmm(p.time)}</b>
                 <span>{i % 2 === 0 ? 'Checked in' : 'Checked out'}</span>
-                <small className="dim">{p.addedBy ? `added by ${p.addedBy} on request` : p.verifyLabel || ''}</small>
+                <small className="dim">{p.addedBy
+                  ? (isField(p) ? `${p.verifyLabel} (approved by ${p.addedBy})` : `added by ${p.addedBy} on request`)
+                  : p.verifyLabel || ''}</small>
               </li>
             ))}
           </ol>

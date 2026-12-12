@@ -97,26 +97,35 @@ class PunchFixRepository {
         return out;
     }
 
-    /** Past days (last lookbackDays) with an odd number of punches and no fix asked; locked months skipped. */
+    /**
+     * Past days (last lookbackDays) with an odd number of punches and no fix asked; locked months
+     * skipped, and days covered by a pending or approved on-duty request (out in the field, the
+     * request supplies the missing in or out).
+     */
     List<PunchFixService.MissingDay> missingDays(long accountId, int enroll, int lookbackDays) {
         boolean payroll = tableExists("payroll_runs");
+        boolean onDuty = tableExists("on_duty_requests");
         String sql = """
                 SELECT p.punch_time::date AS d,
                        array_agg(to_char(p.punch_time, 'HH24:MI') ORDER BY p.punch_time)
                 FROM punches p
-                WHERE p.enroll_number = ?
-                  AND p.punch_time >= current_date - ? AND p.punch_time < current_date
+                WHERE p.enroll_number = :enroll
+                  AND p.punch_time >= current_date - :lookback AND p.punch_time < current_date
                   AND NOT EXISTS (SELECT 1 FROM punch_fixes f
-                                  WHERE f.account_id = ? AND f.day = p.punch_time::date
+                                  WHERE f.account_id = :account AND f.day = p.punch_time::date
                                     AND f.status <> 'cancelled')
                 """ + (payroll ? """
                   AND NOT EXISTS (SELECT 1 FROM payroll_runs r
                                   WHERE r.month = date_trunc('month', p.punch_time)::date
                                     AND r.status <> 'draft')
+                """ : "") + (onDuty ? """
+                  AND NOT EXISTS (SELECT 1 FROM on_duty_requests o
+                                  WHERE o.account_id = :account AND o.status IN ('pending','approved')
+                                    AND p.punch_time::date BETWEEN o.from_date AND o.to_date)
                 """ : "") + """
                 GROUP BY 1 HAVING count(*) % 2 = 1
                 ORDER BY 1 DESC""";
-        return db.sql(sql).params(enroll, lookbackDays, accountId)
+        return db.sql(sql).param("enroll", enroll).param("lookback", lookbackDays).param("account", accountId)
                 .query((rs, n) -> new PunchFixService.MissingDay(rs.getDate(1).toLocalDate().toString(),
                         List.of((String[]) rs.getArray(2).getArray())))
                 .list();

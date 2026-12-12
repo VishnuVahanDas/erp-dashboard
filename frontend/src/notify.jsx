@@ -9,8 +9,10 @@ const ago = (ms) => {
 };
 const ICON = {
   leave: 'calendar', 'leave-decided': 'calendar', fix: 'clock', 'fix-decided': 'clock', 'missed-punch': 'clock',
+  onduty: 'pin', 'onduty-decided': 'pin',
   recommendation: 'money', salary: 'money', mbo: 'chat', overtime: 'bolt', 'overtime-decided': 'bolt',
   inventory: 'box', 'inventory-approved': 'box', 'inventory-decided': 'box',
+  expense: 'money', 'expense-decided': 'money', 'expense-receive': 'money', 'expense-pay': 'money', mail: 'mail',
 };
 
 export function NotificationBell({ me, role, onGo }) {

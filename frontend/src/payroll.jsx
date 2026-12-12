@@ -1,9 +1,9 @@
 /* Payroll — fixed monthly salary, cut for missed hours. Directors run it; managers read their team. */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Avatar, Empty, Icon, Modal, Stat, Toasts, call, fmtDuration } from './ui.jsx';
 import { MyOvertime, OT_RULE, OvertimeHistory, OvertimePanel, otDaysLabel, pendingOvertimeCount } from './overtime.jsx';
-import { PayslipPrint, printPayslip } from './payslip.jsx';
+import { PayslipPrint, printPayslip, slipAmounts, ctcRows } from './payslip.jsx';
 
 const STATUS = {
   draft: { label: 'Draft', pill: 'warn' },
@@ -92,7 +92,10 @@ const CSV_COLS = [
   ['Other allowance', (l) => l.otherAllowance], ['Monthly gross', (l) => l.fullGross],
   ['Gross this month', (l) => l.gross], ['Day rate', (l) => l.dayRate], ['Hour rate', (l) => l.hourRate],
   ['Cut', (l) => l.cut], ['Overtime days', (l) => l.overtimeDays], ['Overtime pay', (l) => l.overtimePay],
+  ['Bonus', (l) => l.bonus || 0], ['PF', (l) => l.pf || 0], ['Miscellaneous', (l) => l.miscellaneous || 0],
   ['Net pay', (l) => l.net],
+  ['Employer EPF / month', (l) => l.employerPf || 0], ['Gratuity / month', (l) => l.gratuity || 0],
+  ['Variable pay & benefits / year', (l) => l.variablePay || 0], ['Annual CTC', (l) => l.annualCtc],
 ];
 const csvCell = (v) => {
   const s = String(v ?? '');
@@ -164,6 +167,59 @@ function CorrectionDialog({ me, line, onClose, onDone }) {
   );
 }
 
+function BonusDialog({ me, line, onClose, onDone }) {
+  const [bonus, setBonus] = useState(String(line.bonus || 0));
+  const [pf, setPf] = useState(String(line.pf || 0));
+  const [miscellaneous, setMiscellaneous] = useState(String(line.miscellaneous || 0));
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const b = Number(bonus) || 0;
+  const p = Number(pf) || 0;
+  const m = Number(miscellaneous) || 0;
+  const net = Math.max(0, line.gross - line.cut - p - m) + (line.overtimePay || 0) + b; // PayrollRules.net
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true); setError(null);
+    try {
+      await call('POST', `/api/payroll/runs/${line.month}/${line.accountId}/deductions`, { bonus: b, pf: p, miscellaneous: m }, me.token);
+      onDone(`Deductions saved for ${line.name}`);
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <Modal title="Add deductions & bonus" eyebrow={`${line.name} · ${monthLabel(line.month)}`} onClose={onClose}>
+      <form className="person-form" onSubmit={submit}>
+        <div className="form-grid">
+          <label className="field">
+            <span>Bonus</span>
+            <input type="number" step="0.01" min="0" max="999999" value={bonus} onChange={(e) => setBonus(e.target.value)} autoFocus />
+          </label>
+          <label className="field">
+            <span>PF (Provident Fund)</span>
+            <input type="number" step="0.01" min="0" max="999999" value={pf} onChange={(e) => setPf(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Miscellaneous</span>
+            <input type="number" step="0.01" min="0" max="999999" value={miscellaneous} onChange={(e) => setMiscellaneous(e.target.value)} />
+          </label>
+          <div className="field"><span>Net pay</span>
+            <div className="leave-sum"><span><b>{money(net)}</b></span></div>
+          </div>
+        </div>
+        <small className="dim">The bonus is paid with this month; PF and Miscellaneous are taken off its pay.
+          Shown on the employee's payslip. The yearly CTC comes from the salary (Salaries → Change).</small>
+        {error && <div className="inline err">{error}</div>}
+        <div className="modal-actions">
+          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+          <button className="btn primary" disabled={busy}>{busy ? 'Saving…' : 'Save deductions'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 function PaidDialog({ me, month, onClose, onDone }) {
   const [paidOn, setPaidOn] = useState(new Date().toLocaleDateString('sv'));
   const [error, setError] = useState(null);
@@ -207,7 +263,7 @@ function ReopenDialog({ me, month, onClose, onDone }) {
     <Modal title="Reopen month" eyebrow={monthLabel(month)} onClose={onClose}>
       <form className="person-form" onSubmit={submit}>
         <p className="muted">The month goes back to <b>draft</b>. Employees and managers stop seeing its payslips until you
-          finalize it again, and missed-punch fixes, overtime and leave for the month can be decided again.
+          finalize it again, and missed-punch fixes, overtime, on-field requests and leave for the month can be decided again.
           Regenerate after making changes, then finalize.</p>
         <label className="field"><span>Why is it reopened?</span>
           <textarea rows={3} maxLength={500} required value={reason} onChange={(e) => setReason(e.target.value)} autoFocus
@@ -227,9 +283,10 @@ function ReopenDialog({ me, month, onClose, onDone }) {
 const PENDING_KIND = {
   punch: ['Missed punch', 'Dashboard'],
   overtime: ['Overtime', 'Payroll → Overtime'],
+  onduty: ['On field', 'Punch history → On field'],
   leave: ['Leave', 'Leave requests'],
 };
-const CHANGED_KIND = { punch: 'missed-punch fix', overtime: 'overtime', leave: 'leave', salary: 'salary' };
+const CHANGED_KIND = { punch: 'missed-punch fix', overtime: 'overtime', onduty: 'on-field', leave: 'leave', salary: 'salary' };
 const EVENT_LABEL = { finalized: 'Finalized', reopened: 'Reopened', paid: 'Marked paid' };
 const dayRange = (a, b) => (a === b ? fmtDay(a) : `${fmtDay(a)} – ${fmtDay(b)}`);
 
@@ -289,16 +346,16 @@ function FinalizeChecks({ checks, onRegenerate, busy }) {
 /* ----------------------------------------------------------- run panel */
 
 /** Lines table for a month. editable = draft and director. */
-function LinesTable({ lines, editable, onDays, onCorrect, onPerson }) {
+function LinesTable({ lines, editable, onDays, onCorrect, onDeductions, onPerson }) {
   if (!lines.length) return <Empty title="No payroll lines" hint="Give people a salary, then generate the month." />;
   return (
     <div className="table-wrap">
       <table className="leave-table">
         <thead>
-          <tr><th>Person</th><th>Working days</th><th>Missed</th><th>Correction</th><th>Gross</th><th>Cut</th><th>Overtime</th><th>Net</th><th /></tr>
+          <tr><th>Person</th><th>Working days</th><th>Missed</th><th>Correction</th><th>Gross</th><th>Bonus</th><th>Cut</th><th>PF + misc</th><th>Overtime</th><th>Net</th><th /></tr>
         </thead>
         <tbody>
-          {lines.map((l) => (
+          {lines.map((l) => { const a = slipAmounts(l); return (
             <tr key={l.accountId}>
               <td>
                 <button className="link who" title="Pay and overtime history" onClick={() => onPerson(l)}>
@@ -310,7 +367,10 @@ function LinesTable({ lines, editable, onDays, onCorrect, onPerson }) {
               <td className="mono">{l.correctionHours ? <>{l.correctionHours > 0 ? '+' : ''}{hrs(l.correctionHours)}
                 <small className="sub reason" title={l.correctionNote}>{l.correctionNote}</small></> : <span className="dim">—</span>}</td>
               <td className="mono">{money(l.gross)}{l.gross < l.fullGross && <small className="sub">prorated of {money(l.fullGross)}</small>}</td>
+              <td className="mono">{a.bonus ? `+ ${money(a.bonus)}` : <span className="dim">—</span>}</td>
               <td className="mono">{l.cut ? `− ${money(l.cut)}` : <span className="dim">—</span>}<small className="sub">{hrs(totalHours(l))} × {money(l.hourRate)}</small></td>
+              <td className="mono">{a.pf + a.misc ? <>− {money(a.pf + a.misc)}<small className="sub">PF {money(a.pf)} · misc {money(a.misc)}</small></>
+                : <span className="dim">—</span>}</td>
               <td className="mono">{l.overtimePay ? <>+ {money(l.overtimePay)}<small className="sub">{otDaysLabel(l.overtimeDays)} × {money(l.dayRate)}</small></>
                 : <span className="dim">—</span>}</td>
               <td className="mono strong">{money(l.net)}</td>
@@ -318,10 +378,11 @@ function LinesTable({ lines, editable, onDays, onCorrect, onPerson }) {
                 <div className="leave-act">
                   <button className="btn ghost small" onClick={() => onDays(l)}>Days</button>
                   {editable && <button className="btn ghost small" onClick={() => onCorrect(l)}><Icon name="edit" size={14} />Correct</button>}
+                  {editable && <button className="btn ghost small" onClick={() => onDeductions(l)}><Icon name="plus" size={14} />Deductions</button>}
                 </div>
               </td>
             </tr>
-          ))}
+          ); })}
         </tbody>
       </table>
     </div>
@@ -335,6 +396,7 @@ function RunPanel({ me, isDirector, flash, setError, onPerson }) {
   const [busy, setBusy] = useState(false);
   const [days, setDays] = useState(null);
   const [correcting, setCorrecting] = useState(null);
+  const [addingDeductions, setAddingDeductions] = useState(null);
   const [paying, setPaying] = useState(false);
   const [reopening, setReopening] = useState(false);
   const [checks, setChecks] = useState(null); // director: what blocks / warns before finalizing, and the history
@@ -434,7 +496,7 @@ function RunPanel({ me, isDirector, flash, setError, onPerson }) {
       {!isDirector && !runs.length
         ? <Empty title="No finalized months yet" hint="Your team's pay shows here once a director finalizes a month. To put someone on payroll, use My team." />
         : <LinesTable lines={lines} editable={isDirector && status === 'draft'} onDays={setDays} onCorrect={setCorrecting}
-                      onPerson={onPerson} />}
+                      onDeductions={setAddingDeductions} onPerson={onPerson} />}
       {isDirector && checks?.history?.length > 0 && (
         <details className="pay-history">
           <summary>History of {monthLabel(month)}</summary>
@@ -450,6 +512,8 @@ function RunPanel({ me, isDirector, flash, setError, onPerson }) {
     {days && <DaysDialog me={me} line={days} onClose={() => setDays(null)} />}
     {correcting && <CorrectionDialog me={me} line={correcting} onClose={() => setCorrecting(null)}
                                      onDone={(m) => { setCorrecting(null); flash(m); loadLines(); }} />}
+    {addingDeductions && <BonusDialog me={me} line={addingDeductions} onClose={() => setAddingDeductions(null)}
+                                      onDone={(m) => { setAddingDeductions(null); flash(m); loadLines(); }} />}
     {paying && <PaidDialog me={me} month={month} onClose={() => setPaying(false)} onDone={(m) => { setPaying(false); flash(m); reload(); }} />}
     {reopening && <ReopenDialog me={me} month={month} onClose={() => setReopening(false)}
                                 onDone={(m) => { setReopening(false); flash(m); reload(); }} />}
@@ -461,6 +525,11 @@ function RunPanel({ me, isDirector, flash, setError, onPerson }) {
 const SAL_STATUS = { approved: 'live', pending: 'warn', rejected: 'bad' };
 const SAL_LABEL = { approved: 'Approved', pending: 'Waiting for a director', rejected: 'Rejected' };
 
+// the standard employer contributions a month, as PayrollRules.employerPf / gratuity: change both together
+const round2 = (n) => Math.round(n * 100) / 100;
+const stdEpf = (basic) => round2(Math.min(basic, 15000) * 0.12); // 12% of basic up to the ₹15,000 PF wage ceiling
+const stdGratuity = (basic) => round2(basic * 0.0481); // 15 days' basic a year = 4.81% of basic a month
+
 /** Set or change a salary. Directors and the person's managers can; it applies at once. */
 function SalaryDialog({ me, people, person, preset, onClose, onDone }) {
   const today = new Date().toLocaleDateString('sv');
@@ -468,11 +537,19 @@ function SalaryDialog({ me, people, person, preset, onClose, onDone }) {
   const [basic, setBasic] = useState(person ? String(person.basic) : '');
   const [hra, setHra] = useState(person ? String(person.hra) : '0');
   const [other, setOther] = useState(person ? String(person.otherAllowance) : '0');
+  // null = the standard rate on the basic above (follows it); a string once set by hand or kept from before
+  const [epf, setEpf] = useState(person && person.employerPf !== stdEpf(person.basic) ? String(person.employerPf) : null);
+  const [gratuity, setGratuity] = useState(person && person.gratuity !== stdGratuity(person.basic) ? String(person.gratuity) : null);
+  const [variable, setVariable] = useState(person ? String(person.variablePay || 0) : '0');
   const [from, setFrom] = useState(person ? today : preset?.effectiveFrom || `${today.slice(0, 7)}-01`);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
-  const gross = (Number(basic) || 0) + (Number(hra) || 0) + (Number(other) || 0);
+  const b = Number(basic) || 0;
+  const gross = b + (Number(hra) || 0) + (Number(other) || 0);
   const day = gross / 30;
+  const epfNow = epf == null ? stdEpf(b) : Number(epf) || 0;
+  const gratuityNow = gratuity == null ? stdGratuity(b) : Number(gratuity) || 0;
+  const ctc = 12 * (gross + epfNow + gratuityNow) + (Number(variable) || 0); // PayrollRules.annualCtc
   // a preset from someone else's recommendation: saving approves it
   const approving = !!preset && preset.by !== 'you';
   const verb = person ? 'Change salary' : approving ? 'Approve & set salary' : 'Set salary';
@@ -482,8 +559,9 @@ function SalaryDialog({ me, people, person, preset, onClose, onDone }) {
     setBusy(true); setError(null);
     try {
       const r = await call('POST', '/api/payroll/salaries', {
-        accountId: Number(accountId), basic: Number(basic) || 0, hra: Number(hra) || 0,
+        accountId: Number(accountId), basic: b, hra: Number(hra) || 0,
         otherAllowance: Number(other) || 0, effectiveFrom: from,
+        employerPf: epfNow, gratuity: gratuityNow, variablePay: Number(variable) || 0,
       }, me.token);
       onDone(r.status === 'pending' ? 'Sent for approval' : approving ? `Approved — ${preset.name} is on payroll` : 'Salary saved');
     } catch (err) { setError(err.message); }
@@ -520,6 +598,26 @@ function SalaryDialog({ me, people, person, preset, onClose, onDone }) {
         <div className="leave-sum"><Icon name="money" /><span>
           Gross <b>{money(gross)}</b> / month · in a 30-day month that's <b>{money(day)}</b> a day, <b>{money(day / 8)}</b> an hour missed.
         </span></div>
+        <h4 className="pay-sub">Cost to Company (CTC) — employer's part</h4>
+        <div className="form-grid">
+          <label className="field"><span>Employer EPF / month (₹) {epf == null && <em className="dim">12% of basic, up to ₹1,800</em>}</span>
+            <input type="number" min="0" step="0.01" value={epf ?? epfNow} onChange={(e) => setEpf(e.target.value)} />
+          </label>
+          <label className="field"><span>Gratuity / month (₹) {gratuity == null && <em className="dim">4.81% of basic</em>}</span>
+            <input type="number" min="0" step="0.01" value={gratuity ?? gratuityNow} onChange={(e) => setGratuity(e.target.value)} />
+          </label>
+          <label className="field"><span>Variable pay &amp; benefits / year (₹)</span>
+            <input type="number" min="0" step="0.01" value={variable} onChange={(e) => setVariable(e.target.value)}
+                   title="Yearly performance pay, insurance and other indirect benefits" />
+          </label>
+          <div className="field"><span>Annual CTC</span>
+            <div className="leave-sum"><span><b>{money(ctc)}</b> a year</span></div>
+          </div>
+        </div>
+        <small className="dim">
+          CTC = 12 × (gross + employer EPF + gratuity) + variable pay &amp; benefits. EPF and gratuity follow the basic
+          at the standard rates until you change them; put 0 for someone without PF. Shown on the payslip.
+        </small>
         <small className="dim">
           Applies straight away; directors can still change it.{' '}
           A change adds a new row — the old salary stays in the history. The first salary's date is the
@@ -769,7 +867,7 @@ function SalariesPanel({ me, isDirector, people, flash, setError, onPending }) {
       {!current.length && !pending.length ? <Empty title="No salaries yet" hint={isDirector ? "Set each person's monthly salary to include them in payroll." : 'Propose a salary for someone in your team; a director approves it.'} /> : (
         <div className="table-wrap">
           <table className="leave-table">
-            <thead><tr><th>Person</th><th>Basic</th><th>HRA</th><th>Other</th><th>Gross / month</th><th>Since</th><th /></tr></thead>
+            <thead><tr><th>Person</th><th>Basic</th><th>HRA</th><th>Other</th><th>Gross / month</th><th>Annual CTC</th><th>Since</th><th /></tr></thead>
             <tbody>
               {[...current, ...pending.filter((p) => !current.some((c) => c.accountId === p.accountId))].map((r) => {
                 const cur = r.status === 'approved' ? r : null;
@@ -787,6 +885,8 @@ function SalariesPanel({ me, isDirector, people, flash, setError, onPending }) {
                     <td className="mono">{cur ? money(cur.hra) : '—'}</td>
                     <td className="mono">{cur ? money(cur.otherAllowance) : '—'}</td>
                     <td className="mono strong">{cur ? money(cur.gross) : <span className="pill warn">pending</span>}</td>
+                    <td className="mono">{cur ? <>{money(cur.annualCtc)}<small className="sub" title="employer EPF + gratuity a month, variable pay & benefits a year">
+                      EPF {money(cur.employerPf)} · gratuity {money(cur.gratuity)}{cur.variablePay ? ` · variable ${money(cur.variablePay)}/yr` : ''}</small></> : '—'}</td>
                     <td className="mono dim">{cur ? cur.effectiveFrom : '—'}</td>
                     <td className="row-act"><div className="leave-act">
                       {changes > 1 && <button className="btn ghost small" onClick={() => setHistory(r.accountId)}>History ({changes})</button>}
@@ -1178,7 +1278,7 @@ function PersonPayDialog({ me, person, onClose }) {
       {!lines ? <p className="muted">Loading…</p> : !lines.length ? <p className="dim">No payroll months to show.</p> : (
         <div className="table-wrap pay-days">
           <table className="leave-table">
-            <thead><tr><th>Month</th><th>Status</th><th>Days</th><th>Missed</th><th>Cut</th><th>Overtime</th><th>Net</th><th /></tr></thead>
+            <thead><tr><th>Month</th><th>Status</th><th>Days</th><th>Missed</th><th>Cut</th><th>Bonus</th><th>PF + misc</th><th>Overtime</th><th>Net</th><th /></tr></thead>
             <tbody>
               {lines.map((l) => (
                 <tr key={l.month}>
@@ -1187,6 +1287,8 @@ function PersonPayDialog({ me, person, onClose }) {
                   <td className="mono">{l.workingDays}</td>
                   <td className="mono">{hrs(totalHours(l))}</td>
                   <td className="mono">{l.cut ? `− ${money(l.cut)}` : '—'}</td>
+                  <td className="mono">{l.bonus ? `+ ${money(l.bonus)}` : '—'}</td>
+                  <td className="mono">{(l.pf || 0) + (l.miscellaneous || 0) ? `− ${money((l.pf || 0) + (l.miscellaneous || 0))}` : '—'}</td>
                   <td className="mono">{l.overtimePay ? <>+ {money(l.overtimePay)}<small className="sub">{otDaysLabel(l.overtimeDays)}</small></> : '—'}</td>
                   <td className="mono strong">{money(l.net)}</td>
                   <td className="row-act"><button className="btn ghost small" onClick={() => setDays(l)}>Days</button></td>
@@ -1206,6 +1308,7 @@ function PersonPayDialog({ me, person, onClose }) {
 
 function Payslip({ p, onDays, enrollNumber, employeeCode }) {
   const prorated = p.gross < p.fullGross;
+  const a = slipAmounts(p);
   return (
     <article className="payslip">
       <header className="payslip-head">
@@ -1225,8 +1328,10 @@ function Payslip({ p, onDays, enrollNumber, employeeCode }) {
             <dt>Other allowance</dt><dd>{money(p.otherAllowance)}</dd>
             {prorated && <><dt>Joined mid-month</dt><dd>− {money(p.fullGross - p.gross)}</dd></>}
             <dt className="tot">Gross</dt><dd className="tot">{money(p.gross)}</dd>
-            {p.overtimePay > 0 && <><dt>Overtime · {otDaysLabel(p.overtimeDays)} × {money(p.dayRate)}</dt>
-              <dd>+ {money(p.overtimePay)}</dd></>}
+            <dt>Bonus</dt><dd>+ {money(a.bonus)}</dd>
+            <dt>{p.overtimePay > 0 ? `Overtime · ${otDaysLabel(p.overtimeDays)} × ${money(p.dayRate)}` : 'Overtime'}</dt>
+            <dd>+ {money(a.overtime)}</dd>
+            <dt className="tot">Total earnings</dt><dd className="tot">{money(a.totalEarnings)}</dd>
           </dl>
         </section>
         <section>
@@ -1234,13 +1339,32 @@ function Payslip({ p, onDays, enrollNumber, employeeCode }) {
           <dl>
             <dt>Missed hours</dt><dd>{hrs(p.missedHours)}</dd>
             {p.correctionHours !== 0 && <><dt>Correction</dt><dd>{p.correctionHours > 0 ? '+' : ''}{hrs(p.correctionHours)}</dd></>}
-            <dt>Rate</dt><dd>{hrs(totalHours(p))} × {money(p.hourRate)}</dd>
-            <dt className="tot">Cut</dt><dd className="tot">− {money(p.cut)}</dd>
+            <dt>Cut · {hrs(totalHours(p))} × {money(p.hourRate)}</dt><dd>− {money(p.cut)}</dd>
+            <dt>Provident Fund (PF)</dt><dd>− {money(a.pf)}</dd>
+            <dt>Miscellaneous</dt><dd>− {money(a.misc)}</dd>
+            <dt className="tot">Total deductions</dt><dd className="tot">− {money(a.totalDeductions)}</dd>
           </dl>
           {p.correctionNote && <p className="payslip-note">“{p.correctionNote}”</p>}
         </section>
       </div>
+      <div className="payslip-sum">
+        <div><span>Gross salary</span><b>{money(a.grossSalary)}</b><small>a month · basic + HRA + other</small></div>
+        <div><span>Bonus</span><b>{money(a.bonus)}</b><small>this month</small></div>
+        <div><span>Cut</span><b>− {money(p.cut)}</b><small>{hrs(totalHours(p))} missed</small></div>
+        <div><span>Annual CTC</span><b>{money(a.annualCtc)}</b><small>a year · see below</small></div>
+      </div>
       <footer className="payslip-net"><span>Net pay</span><b>{money(p.net)}</b></footer>
+      <section className="payslip-ctc">
+        <h4>Cost to Company (CTC)</h4>
+        <dl>
+          <dt /><dd className="dim">a month</dd><dd className="dim">a year</dd>
+          {ctcRows(a).map(([label, month, year]) => (
+            <Fragment key={label}><dt>{label}</dt><dd>{month == null ? '—' : money(month)}</dd><dd>{money(year)}</dd></Fragment>
+          ))}
+          <dt className="tot">Annual CTC</dt><dd className="tot" /><dd className="tot">{money(a.annualCtc)}</dd>
+        </dl>
+      </section>
+      {a.capped && <small className="dim payslip-rule">The deductions are more than this month’s pay, so that part is paid as ₹0.00; overtime and bonus are paid in full.</small>}
       <small className="dim payslip-rule">Day rate = gross ÷ days in {monthLabel(p.month)} = {money(p.dayRate)}; hour rate = day rate ÷ 8.
         Sundays, holidays and approved leave are paid. {OT_RULE}</small>
       <div className="leave-act no-print">

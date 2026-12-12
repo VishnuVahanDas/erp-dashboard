@@ -19,6 +19,9 @@ import java.util.List;
  *   pending -> approved -> delivered
  *   pending -> rejected | cancelled (withdrawn by the requester)
  *
+ * A delivered item can be handed back once; another in-charge inspects it:
+ * good puts the units back in stock, damaged writes them off.
+ *
  * Approving locks the item row, so two approvals can't take the same units.
  * Requests are never deleted, and items are retired instead of deleted.
  */
@@ -27,17 +30,27 @@ public class InventoryService {
 
     private static final int MAX_TEXT = 500;
     private static final int MAX_NAME = 120;
+    private static final int MAX_TAG = 60;
     private static final int MAX_QUANTITY = 10_000;
 
     public record Incharge(long id, String name, String email, String status, String addedBy, long addedAt) {}
 
     /** pending = units asked for in requests still waiting for a decision. */
-    public record Item(long id, String name, String description, int stock, boolean active, int pending) {}
+    public record Item(long id, String name, String description, int stock, boolean active, int pending,
+                       String brand, String category, String sku) {}
 
-    /** status: pending | approved | rejected | cancelled | delivered. */
+    /**
+     * status: pending | approved | rejected | cancelled | delivered. priority: low | medium | high | critical.
+     * returnState: null (not handed back), pending (waiting for inspection), good (back in stock) or damaged.
+     */
     public record Request(long id, long accountId, String name, String email, long itemId, String item, int quantity,
-                          String reason, String status, String decidedBy, Long decidedAt, String decisionNote,
-                          Long deliveredAt, long createdAt) {}
+                          String reason, String priority, String status, String decidedBy, Long decidedAt, String decisionNote,
+                          Long deliveredAt, long createdAt, String returnState) {}
+
+    /** condition: pending | damaged | good. status: pending | inspected | completed. */
+    public record Return(long id, long requestId, long itemId, long accountId, String name, String email, String item,
+                         int quantity, String reason, String condition, String status, String inspectedBy,
+                         Long inspectedAt, String inspectionNote, long createdAt) {}
 
     private final InventoryRepository repo;
 
@@ -89,12 +102,14 @@ public class InventoryService {
 
     // ------------------------------------------------------- the requester
 
-    public long request(AuthService.Account who, long itemId, int quantity, String reason) {
+    public long request(AuthService.Account who, long itemId, int quantity, String reason, String priority) {
         Boolean active = repo.itemActive(itemId);
         if (active == null) throw new IllegalArgumentException("pick an item");
         if (!active) throw new IllegalArgumentException("this item isn't available any more");
         if (quantity < 1 || quantity > MAX_QUANTITY) throw new IllegalArgumentException("quantity must be between 1 and " + MAX_QUANTITY);
-        return repo.insertRequest(who.id(), itemId, quantity, text(reason, "reason"));
+        if (priority != null && !priority.matches("(low|medium|high|critical)"))
+            throw new IllegalArgumentException("priority must be low, medium, high, or critical");
+        return repo.insertRequest(who.id(), itemId, quantity, text(reason, "reason"), priority);
     }
 
     public void cancel(AuthService.Account who, long id) {
@@ -136,11 +151,13 @@ public class InventoryService {
         repo.takeStock(r.itemId(), r.quantity());
     }
 
-    public long addItem(AuthService.Account who, String name, String description, int stock) {
+    public long addItem(AuthService.Account who, String name, String description, int stock,
+                        String brand, String category, String sku) {
         requireIncharge(who);
         String nm = name(name);
         try {
-            return repo.insertItem(nm, text(description, "description"), stock(stock), who.id());
+            return repo.insertItem(nm, text(description, "description"), stock(stock), who.id(),
+                    tag(brand, "brand"), tag(category, "category"), tag(sku, "SKU"));
         } catch (DuplicateKeyException e) {
             throw new IllegalArgumentException("there is already an item called " + nm);
         }
@@ -148,12 +165,14 @@ public class InventoryService {
 
     /** Edit an item; the stock is set to the count given (a recount or a restock). */
     @Transactional(rollbackFor = Exception.class)
-    public void updateItem(AuthService.Account who, long id, String name, String description, int stock, boolean active) {
+    public void updateItem(AuthService.Account who, long id, String name, String description, int stock, boolean active,
+                           String brand, String category, String sku) {
         requireIncharge(who);
         String nm = name(name);
         if (repo.lockStock(id) == null) throw new IllegalArgumentException("item not found");
         try {
-            repo.updateItem(id, nm, text(description, "description"), stock(stock), active);
+            repo.updateItem(id, nm, text(description, "description"), stock(stock), active,
+                    tag(brand, "brand"), tag(category, "category"), tag(sku, "SKU"));
         } catch (DuplicateKeyException e) {
             throw new IllegalArgumentException("there is already an item called " + nm);
         }
@@ -182,6 +201,46 @@ public class InventoryService {
         return l.get(0);
     }
 
+    // -------------------------------------------------------- returns
+
+    public List<Return> returns(AuthService.Account who) {
+        requireIncharge(who);
+        return repo.returns("true");
+    }
+
+    /** Hand back a delivered item, once per request: the request row stays locked until commit. */
+    @Transactional(rollbackFor = Exception.class)
+    public long requestReturn(AuthService.Account who, long requestId, String reason) {
+        if (!repo.lockRequest(requestId)) throw new IllegalArgumentException("request not found");
+        Request r = require(requestId);
+        if (r.accountId() != who.id()) throw new Forbidden("only the person who asked can request a return");
+        if (!r.status().equals("delivered")) throw new IllegalArgumentException("can only return items that were delivered");
+        if (r.returnState() != null) throw new IllegalArgumentException("this item was already handed back");
+        try {
+            return repo.insertReturn(requestId, r.itemId(), who.id(), r.quantity(), text(reason, "reason"));
+        } catch (DuplicateKeyException e) {
+            throw new IllegalArgumentException("this item was already handed back");
+        }
+    }
+
+    /** good puts the units back in stock, damaged writes them off. Never one's own return; the first decision wins. */
+    @Transactional(rollbackFor = Exception.class)
+    public void inspectReturn(AuthService.Account who, long returnId, String condition, String note) {
+        requireIncharge(who);
+        if (!condition.equals("damaged") && !condition.equals("good"))
+            throw new IllegalArgumentException("condition must be 'damaged' or 'good'");
+        List<Return> rets = repo.returns("ir.id = ?", returnId);
+        if (rets.isEmpty()) throw new IllegalArgumentException("return not found");
+        Return ret = rets.get(0);
+        if (ret.accountId() == who.id()) throw new Forbidden("you can't inspect your own return - ask another in-charge");
+        if (repo.inspectReturn(returnId, condition, who.id(), text(note, "note")) == 0)
+            throw new IllegalArgumentException("this return was already inspected");
+        if (condition.equals("good")) {
+            repo.restoreStock(ret.itemId(), ret.quantity());
+            repo.completeReturn(returnId);
+        }
+    }
+
     private static String name(String s) {
         String n = s == null ? "" : s.trim();
         if (n.isEmpty()) throw new IllegalArgumentException("name the item");
@@ -197,6 +256,13 @@ public class InventoryService {
     private static String text(String s, String field) {
         String n = s == null ? "" : s.trim();
         if (n.length() > MAX_TEXT) throw new IllegalArgumentException(field + " is too long");
+        return n;
+    }
+
+    /** brand, category, SKU: optional, one line. */
+    private static String tag(String s, String field) {
+        String n = s == null ? "" : s.trim();
+        if (n.length() > MAX_TAG) throw new IllegalArgumentException(field + " is too long (" + MAX_TAG + " characters at most)");
         return n;
     }
 }

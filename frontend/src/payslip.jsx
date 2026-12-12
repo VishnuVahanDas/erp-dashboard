@@ -13,6 +13,7 @@ export const COMPANY = {
 
 // same formats as payroll.jsx (kept here so this module stands alone)
 const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const less = (n) => (n ? `− ${money(n)}` : money(0));
 const hrs = (n) => `${Math.round(Number(n || 0) * 100) / 100} h`;
 const days = (d) => `${Math.round(d * 100) / 100} day${d > 1 ? 's' : ''}`;
 const monthName = (ym) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -41,6 +42,37 @@ export function rupeesInWords(amount) {
   return `Rupees ${words(r)}${p ? ` and ${two(p)} Paise` : ''} Only`;
 }
 
+/* --------------------------------------------------------------- figures */
+
+/**
+ * A payslip line's figures, the same on screen (payroll.jsx) and on paper. Gross salary = basic + HRA +
+ * other allowance for the full month. CTC is yearly, from the server (PayrollRules.annualCtc):
+ * 12 × (gross salary + employer EPF + gratuity) + variable pay & indirect benefits (a year). The month's
+ * bonus is a payout, not part of it. Net pay is the server's p.net: max(0, gross - cut - PF - misc) +
+ * overtime + bonus, so capped says the deductions ate the whole pay part.
+ */
+export function slipAmounts(p) {
+  const bonus = Number(p.bonus) || 0, pf = Number(p.pf) || 0, misc = Number(p.miscellaneous) || 0;
+  const overtime = Number(p.overtimePay) || 0;
+  const employerPf = Number(p.employerPf) || 0, gratuity = Number(p.gratuity) || 0, variablePay = Number(p.variablePay) || 0;
+  const grossSalary = p.basic + p.hra + p.otherAllowance;
+  return {
+    bonus, pf, misc, overtime, grossSalary, employerPf, gratuity, variablePay,
+    annualCtc: p.annualCtc ?? 12 * (grossSalary + employerPf + gratuity) + variablePay,
+    totalEarnings: p.gross + overtime + bonus,
+    totalDeductions: p.cut + pf + misc,
+    capped: p.gross - p.cut - pf - misc < 0,
+  };
+}
+
+/** The CTC structure, [label, a month, a year]; a month is null for what is only given per year. */
+export const ctcRows = (a) => [
+  ['Gross salary (basic + HRA + other allowance)', a.grossSalary, 12 * a.grossSalary],
+  ['Employer contribution · EPF', a.employerPf, 12 * a.employerPf],
+  ['Employer contribution · Gratuity', a.gratuity, 12 * a.gratuity],
+  ['Variable pay & indirect benefits', null, a.variablePay],
+];
+
 /* -------------------------------------------------------------- document */
 
 const PhoneIcon = () => (
@@ -59,19 +91,23 @@ export function PayslipDocument({ p, enrollNumber, employeeCode, generatedOn = n
   const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
   const prorated = p.gross < p.fullGross;
   const correction = Number(p.correctionHours) || 0;
+  const a = slipAmounts(p);
 
+  // every head is listed, at 0.00 when it doesn't apply this month
   const earnings = [
     ['Basic', p.basic],
     ['House rent allowance (HRA)', p.hra],
     ['Other allowance', p.otherAllowance],
     ...(prorated ? [['Joined mid-month (not payable)', -(p.fullGross - p.gross)]] : []),
-    ...(p.overtimePay > 0 ? [[`Overtime · ${days(p.overtimeDays)} × ${money(p.dayRate)}`, p.overtimePay]] : []),
+    ['Bonus', a.bonus],
+    [a.overtime > 0 ? `Overtime · ${days(p.overtimeDays)} × ${money(p.dayRate)}` : 'Overtime', a.overtime],
   ];
   const deductions = [
-    [`Attendance · ${hrs(Math.max(0, p.missedHours + correction))} × ${money(p.hourRate)}`, p.cut],
+    [`Cut · ${hrs(Math.max(0, p.missedHours + correction))} × ${money(p.hourRate)}`, p.cut],
+    ['Provident Fund (PF)', a.pf],
+    ['Miscellaneous', a.misc],
   ];
   const rows = Math.max(earnings.length, deductions.length);
-  const totalEarnings = p.gross + (p.overtimePay || 0);
 
   return (
     <article className="slip">
@@ -103,6 +139,22 @@ export function PayslipDocument({ p, enrollNumber, employeeCode, generatedOn = n
         </tbody>
       </table>
 
+      <table className="slip-sum">
+        <thead>
+          <tr><th>Gross / month</th><th>Bonus</th><th>Cut</th><th>PF + misc.</th><th>Net pay</th><th>Annual CTC</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>{money(a.grossSalary)}</td>
+            <td>{money(a.bonus)}</td>
+            <td>{less(p.cut)}</td>
+            <td>{less(a.pf + a.misc)}</td>
+            <td className="net">{money(p.net)}</td>
+            <td>{money(a.annualCtc)}</td>
+          </tr>
+        </tbody>
+      </table>
+
       <table className="slip-amounts">
         <thead>
           <tr><th>Earnings</th><th className="amt">Amount</th><th>Deductions</th><th className="amt">Amount</th></tr>
@@ -117,8 +169,8 @@ export function PayslipDocument({ p, enrollNumber, employeeCode, generatedOn = n
             </tr>
           ))}
           <tr className="tot">
-            <td>Total earnings</td><td className="amt">{money(totalEarnings)}</td>
-            <td>Total deductions</td><td className="amt">{money(p.cut)}</td>
+            <td>Total earnings</td><td className="amt">{money(a.totalEarnings)}</td>
+            <td>Total deductions</td><td className="amt">{money(a.totalDeductions)}</td>
           </tr>
         </tbody>
       </table>
@@ -131,9 +183,25 @@ export function PayslipDocument({ p, enrollNumber, employeeCode, generatedOn = n
         <b>{money(p.net)}</b>
       </div>
 
+      <table className="slip-amounts slip-ctc">
+        <thead>
+          <tr><th>Cost to Company (CTC)</th><th className="amt">Per month</th><th className="amt">Per year</th></tr>
+        </thead>
+        <tbody>
+          {ctcRows(a).map(([label, month, year]) => (
+            <tr key={label}><td>{label}</td><td className="amt">{month == null ? '—' : money(month)}</td><td className="amt">{money(year)}</td></tr>
+          ))}
+          <tr className="tot"><td>Annual CTC</td><td className="amt" /><td className="amt">{money(a.annualCtc)}</td></tr>
+        </tbody>
+      </table>
+
       <div className="slip-notes">
         <p>Missed hours {hrs(p.missedHours)}{correction ? `, correction ${correction > 0 ? '+' : ''}${hrs(correction)}` : ''}
-          {p.correctionNote ? ` (“${p.correctionNote}”)` : ''}.</p>
+          {p.correctionNote ? ` (“${p.correctionNote}”)` : ''}.
+          Net pay = gross − cut − PF − miscellaneous, plus overtime and bonus.</p>
+        <p>CTC is yearly: 12 × (gross salary + employer EPF + gratuity) + variable pay &amp; indirect benefits. The
+          employer’s EPF and gratuity are not paid out monthly; this month’s bonus is a payout, not part of CTC.</p>
+        {a.capped && <p>The deductions are more than this month’s pay, so that part is paid as ₹0.00; overtime and bonus are paid in full.</p>}
         <p>Day rate = gross ÷ {lastDay} days = {money(p.dayRate)}; hour rate = day rate ÷ 8 = {money(p.hourRate)}.
           Sundays, holidays and approved leave are paid; overtime is paid at the day rate.</p>
       </div>

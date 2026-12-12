@@ -1,6 +1,7 @@
 package org.ajeet.payroll;
 
 import org.springframework.context.annotation.DependsOn;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -47,6 +48,15 @@ class PayrollRepository {
         db.sql("ALTER TABLE payroll_salaries ADD COLUMN IF NOT EXISTS decided_by BIGINT REFERENCES accounts(id) ON DELETE SET NULL").update();
         db.sql("ALTER TABLE payroll_salaries ADD COLUMN IF NOT EXISTS decided_at TIMESTAMPTZ").update();
         db.sql("ALTER TABLE payroll_salaries ADD COLUMN IF NOT EXISTS decision_note TEXT NOT NULL DEFAULT ''").update();
+        // CTC parts: employer EPF and gratuity a month, variable pay & indirect benefits a year. Rows from
+        // before them get the standard rates (PayrollRules.employerPf / gratuity) and no variable pay.
+        for (String c : CTC_COLUMNS)
+            db.sql("ALTER TABLE payroll_salaries ADD COLUMN IF NOT EXISTS " + c + " NUMERIC(12,2)").update();
+        db.sql("UPDATE payroll_salaries SET employer_pf = ROUND(LEAST(basic, " + PayrollRules.EPF_WAGE_CEILING + ") * "
+                + PayrollRules.EPF_RATE + ", 2) WHERE employer_pf IS NULL").update();
+        db.sql("UPDATE payroll_salaries SET gratuity = ROUND(basic * " + PayrollRules.GRATUITY_RATE + ", 2) WHERE gratuity IS NULL").update();
+        db.sql("UPDATE payroll_salaries SET variable_pay = 0 WHERE variable_pay IS NULL").update();
+        notNullZero("payroll_salaries");
         // a manager asks for a reportee to be put on payroll; the director picks the amount
         db.sql("""
                 CREATE TABLE IF NOT EXISTS payroll_recommendations (
@@ -101,6 +111,24 @@ class PayrollRepository {
         // approved overtime paid in the month: net = gross - cut + ot_pay
         db.sql("ALTER TABLE payroll_lines ADD COLUMN IF NOT EXISTS ot_days NUMERIC(6,2) NOT NULL DEFAULT 0").update();
         db.sql("ALTER TABLE payroll_lines ADD COLUMN IF NOT EXISTS ot_pay NUMERIC(12,2) NOT NULL DEFAULT 0").update();
+        // bonus, pf, and miscellaneous deductions: net = gross - cut - pf - misc + (ot_pay + bonus)
+        db.sql("ALTER TABLE payroll_lines ADD COLUMN IF NOT EXISTS bonus NUMERIC(12,2) NOT NULL DEFAULT 0").update();
+        db.sql("ALTER TABLE payroll_lines ADD COLUMN IF NOT EXISTS pf NUMERIC(12,2) NOT NULL DEFAULT 0").update();
+        db.sql("ALTER TABLE payroll_lines ADD COLUMN IF NOT EXISTS miscellaneous NUMERIC(12,2) NOT NULL DEFAULT 0").update();
+        // the CTC parts of the salary a line was built from, kept with the line like basic / HRA; lines from
+        // before them take the salary that was in force at the month's end (none: 0)
+        for (String c : CTC_COLUMNS)
+            db.sql("ALTER TABLE payroll_lines ADD COLUMN IF NOT EXISTS " + c + " NUMERIC(12,2)").update();
+        db.sql("""
+                UPDATE payroll_lines l SET (employer_pf, gratuity, variable_pay) = (
+                    SELECT s.employer_pf, s.gratuity, s.variable_pay FROM payroll_salaries s
+                    WHERE s.account_id = l.account_id AND s.status = 'approved'
+                      AND s.effective_from < l.month + INTERVAL '1 month'
+                    ORDER BY s.effective_from DESC, s.id DESC LIMIT 1)
+                WHERE l.employer_pf IS NULL""").update();
+        for (String c : CTC_COLUMNS)
+            db.sql("UPDATE payroll_lines SET " + c + " = 0 WHERE " + c + " IS NULL").update();
+        notNullZero("payroll_lines");
         // append-only history of a run: finalized, reopened (back to draft, with the reason), paid
         db.sql("""
                 CREATE TABLE IF NOT EXISTS payroll_run_events (
@@ -112,6 +140,17 @@ class PayrollRepository {
                     at         TIMESTAMPTZ NOT NULL DEFAULT now()
                 )""").update();
         db.sql("CREATE INDEX IF NOT EXISTS payroll_run_events_month ON payroll_run_events (month, at)").update();
+    }
+
+    /** Columns for the CTC parts, on payroll_salaries and payroll_lines: monthly, monthly, yearly. */
+    private static final List<String> CTC_COLUMNS = List.of("employer_pf", "gratuity", "variable_pay");
+
+    /** Once filled: NOT NULL DEFAULT 0 (re-runnable). */
+    private void notNullZero(String table) {
+        for (String c : CTC_COLUMNS) {
+            db.sql("ALTER TABLE " + table + " ALTER COLUMN " + c + " SET DEFAULT 0").update();
+            db.sql("ALTER TABLE " + table + " ALTER COLUMN " + c + " SET NOT NULL").update();
+        }
     }
 
     private static final String TEAM_SCOPE = """
@@ -129,7 +168,8 @@ class PayrollRepository {
                        COALESCE(NULLIF(c.full_name,''), c.email),
                        (EXTRACT(EPOCH FROM s.created_at) * 1000)::bigint,
                        s.status, COALESCE(NULLIF(d.full_name,''), d.email),
-                       (EXTRACT(EPOCH FROM s.decided_at) * 1000)::bigint, s.decision_note
+                       (EXTRACT(EPOCH FROM s.decided_at) * 1000)::bigint, s.decision_note,
+                       s.employer_pf, s.gratuity, s.variable_pay
                 FROM payroll_salaries s
                 JOIN accounts a ON a.id = s.account_id
                 LEFT JOIN accounts c ON c.id = s.created_by
@@ -138,20 +178,24 @@ class PayrollRepository {
         if (managerId != null) q = q.params(managerId, managerId);
         return q.query((rs, n) -> {
             double basic = rs.getDouble(5), hra = rs.getDouble(6), other = rs.getDouble(7);
+            double gross = PayrollRules.round2(basic + hra + other);
+            double epf = rs.getDouble(15), gratuity = rs.getDouble(16), variable = rs.getDouble(17);
             return new PayrollService.Salary(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getString(4), basic, hra,
-                    other, PayrollRules.round2(basic + hra + other), rs.getString(8), rs.getString(9), rs.getLong(10),
-                    rs.getString(11), rs.getString(12), (Long) rs.getObject(13), rs.getString(14));
+                    other, gross, rs.getString(8), rs.getString(9), rs.getLong(10),
+                    rs.getString(11), rs.getString(12), (Long) rs.getObject(13), rs.getString(14),
+                    epf, gratuity, variable, PayrollRules.annualCtc(gross, epf, gratuity, variable));
         }).list();
     }
 
-    /** An approved salary row; null when the account doesn't exist. */
-    Long insertApprovedSalary(long accountId, double basic, double hra, double other, LocalDate from, long by) {
+    /** An approved salary row; null when the account doesn't exist. epf, gratuity a month; variable a year. */
+    Long insertApprovedSalary(long accountId, double basic, double hra, double other, double epf, double gratuity,
+                              double variable, LocalDate from, long by) {
         return db.sql("""
-                        INSERT INTO payroll_salaries (account_id, basic, hra, other_allowance, effective_from, created_by,
-                                                      status, decided_by, decided_at)
-                        SELECT ?, ?, ?, ?, ?, ?, 'approved', ?, now()
+                        INSERT INTO payroll_salaries (account_id, basic, hra, other_allowance, employer_pf, gratuity,
+                                                      variable_pay, effective_from, created_by, status, decided_by, decided_at)
+                        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved', ?, now()
                         WHERE EXISTS (SELECT 1 FROM accounts WHERE id = ?) RETURNING id""")
-                .params(accountId, basic, hra, other, Date.valueOf(from), by, by, accountId)
+                .params(accountId, basic, hra, other, epf, gratuity, variable, Date.valueOf(from), by, by, accountId)
                 .query(Long.class).optional().orElse(null);
     }
 
@@ -302,7 +346,8 @@ class PayrollRepository {
                         SELECT to_char(l.month, 'YYYY-MM'), r.status, l.account_id, COALESCE(NULLIF(a.full_name,''), a.email),
                                a.email, l.linked, l.basic, l.hra, l.other_allowance, l.full_gross, l.gross, l.working_days,
                                l.missed_h, l.correction_h, l.correction_note, l.day_rate, l.hour_rate, l.cut, l.net,
-                               r.paid_on::text, l.ot_days, l.ot_pay
+                               r.paid_on::text, l.ot_days, l.ot_pay, l.bonus, l.pf, l.miscellaneous,
+                               l.employer_pf, l.gratuity, l.variable_pay
                         FROM payroll_lines l
                         JOIN payroll_runs r ON r.month = l.month
                         JOIN accounts a ON a.id = l.account_id
@@ -312,7 +357,9 @@ class PayrollRepository {
                         rs.getString(5), rs.getBoolean(6), rs.getDouble(7), rs.getDouble(8), rs.getDouble(9), rs.getDouble(10),
                         rs.getDouble(11), rs.getInt(12), rs.getDouble(13), rs.getDouble(14), rs.getString(15),
                         rs.getDouble(16), rs.getDouble(17), rs.getDouble(18), rs.getDouble(19), rs.getString(20),
-                        rs.getDouble(21), rs.getDouble(22)))
+                        rs.getDouble(21), rs.getDouble(22), rs.getDouble(23), rs.getDouble(24), rs.getDouble(25),
+                        rs.getDouble(26), rs.getDouble(27), rs.getDouble(28),
+                        PayrollRules.annualCtc(rs.getDouble(10), rs.getDouble(26), rs.getDouble(27), rs.getDouble(28))))
                 .list();
     }
 
@@ -335,14 +382,17 @@ class PayrollRepository {
         db.sql("UPDATE payroll_runs SET generated_at = now() WHERE month = ?").params(Date.valueOf(ym.atDay(1))).update();
     }
 
-    /** A director's correction kept across regenerations: hours + note. */
-    record Correction(double hours, String note) {}
+    /** What a director entered on a line, kept across regenerations: hours correction + note, bonus, PF, miscellaneous. */
+    record Correction(double hours, String note, double bonus, double pf, double miscellaneous) {
+        static final Correction NONE = new Correction(0.0, "", 0, 0, 0);
+    }
 
     Map<Long, Correction> corrections(YearMonth ym) {
         Map<Long, Correction> out = new HashMap<>();
-        db.sql("SELECT account_id, correction_h, correction_note FROM payroll_lines WHERE month = ?")
+        db.sql("SELECT account_id, correction_h, correction_note, bonus, pf, miscellaneous FROM payroll_lines WHERE month = ?")
                 .params(Date.valueOf(ym.atDay(1)))
-                .query(rs -> { out.put(rs.getLong(1), new Correction(rs.getDouble(2), rs.getString(3))); });
+                .query(rs -> { out.put(rs.getLong(1), new Correction(rs.getDouble(2), rs.getString(3),
+                        rs.getDouble(4), rs.getDouble(5), rs.getDouble(6))); });
         return out;
     }
 
@@ -351,25 +401,26 @@ class PayrollRepository {
     }
 
     /** Someone paid this month: the salary in force at month end, and when pay first started (for proration). */
-    record Employee(long accountId, Integer enroll, double basic, double hra, double other, LocalDate effectiveStart) {}
+    record Employee(long accountId, Integer enroll, double basic, double hra, double other, LocalDate effectiveStart,
+                    double employerPf, double gratuity, double variablePay) {}
 
     List<Employee> employeesWithSalary(LocalDate monthEnd) {
         List<Object[]> rows = db.sql("""
                         SELECT DISTINCT ON (s.account_id) s.account_id, a.enroll_number, s.basic, s.hra,
-                               s.other_allowance, s.effective_from
+                               s.other_allowance, s.effective_from, s.employer_pf, s.gratuity, s.variable_pay
                         FROM payroll_salaries s
                         JOIN accounts a ON a.id = s.account_id
                         WHERE a.status = 'active' AND s.status = 'approved' AND s.effective_from <= ?
                         ORDER BY s.account_id, s.effective_from DESC, s.id DESC""")
                 .params(Date.valueOf(monthEnd))
                 .query((rs, n) -> new Object[]{rs.getLong(1), (Integer) rs.getObject(2), rs.getDouble(3), rs.getDouble(4),
-                        rs.getDouble(5), rs.getDate(6).toLocalDate()})
+                        rs.getDouble(5), rs.getDate(6).toLocalDate(), rs.getDouble(7), rs.getDouble(8), rs.getDouble(9)})
                 .list();
         List<Employee> out = new ArrayList<>();
         for (Object[] r : rows) {
             long id = (Long) r[0];
             out.add(new Employee(id, (Integer) r[1], (Double) r[2], (Double) r[3], (Double) r[4],
-                    effectiveStart(id, (LocalDate) r[5])));
+                    effectiveStart(id, (LocalDate) r[5]), (Double) r[6], (Double) r[7], (Double) r[8]));
         }
         return out;
     }
@@ -413,13 +464,40 @@ class PayrollRepository {
                 .query(rs -> {
                     LocalDate day = rs.getDate(1).toLocalDate();
                     LocalDateTime in = day.atTime(rs.getTime(2).toLocalTime()), out = day.atTime(rs.getTime(3).toLocalTime());
-                    LocalDateTime[] had = spans.get(day);
-                    spans.put(day, had == null ? new LocalDateTime[]{in, out} : new LocalDateTime[]{
-                            had[0].isBefore(in) ? had[0] : in, had[1].isAfter(out) ? had[1] : out});
+                    spans.put(day, PayrollRules.widen(spans.get(day), in, out));
                     notes.put(day, "punch fixed " + rs.getTime(2).toString().substring(0, 5) + "-"
                             + rs.getTime(3).toString().substring(0, 5) + " (approved by " + rs.getString(4) + ")");
                 });
         return notes;
+    }
+
+    /**
+     * Widens each day's span with approved on-duty ("On field") requests (field work counts like a
+     * punch in at its start and out at its end). On a working day it adds a note for the breakdown to
+     * notes; Sundays and company holidays are returned instead (day -> note), because that work is
+     * overtime (PayrollRules.addDayOffWork). on_duty_requests may not exist on an older database.
+     */
+    Map<LocalDate, String> mergeApprovedOnDuty(long accountId, LocalDate first, LocalDate last,
+                                               Map<LocalDate, LocalDateTime[]> spans, Map<LocalDate, String> notes) {
+        Map<LocalDate, String> daysOff = new HashMap<>();
+        if (!tableExists("on_duty_requests")) return daysOff;
+        db.sql("""
+                        SELECT g.d::date, o.start_time, o.end_time, o.place, COALESCE(NULLIF(d.full_name,''), d.email),
+                               EXTRACT(ISODOW FROM g.d) = 7 OR EXISTS (SELECT 1 FROM payroll_holidays h WHERE h.day = g.d::date)
+                        FROM on_duty_requests o
+                        LEFT JOIN accounts d ON d.id = o.decided_by
+                        CROSS JOIN LATERAL generate_series(GREATEST(o.from_date, ?), LEAST(o.to_date, ?), interval '1 day') AS g(d)
+                        WHERE o.account_id = ? AND o.status = 'approved' AND o.from_date <= ? AND o.to_date >= ?""")
+                .params(Date.valueOf(first), Date.valueOf(last), accountId, Date.valueOf(last), Date.valueOf(first))
+                .query((RowCallbackHandler) rs -> {
+                    LocalDate day = rs.getDate(1).toLocalDate();
+                    LocalDateTime in = day.atTime(rs.getTime(2).toLocalTime()), out = day.atTime(rs.getTime(3).toLocalTime());
+                    spans.put(day, PayrollRules.widen(spans.get(day), in, out));
+                    String note = "on field at " + rs.getString(4) + " " + rs.getTime(2).toString().substring(0, 5) + "-"
+                            + rs.getTime(3).toString().substring(0, 5) + " (approved by " + rs.getString(5) + ")";
+                    (rs.getBoolean(6) ? daysOff : notes).merge(day, note, (a, b) -> a + ", " + b);
+                });
+        return daysOff;
     }
 
     /** Approved overtime per day in the month. overtime_claims may not exist on an older database. */
@@ -446,7 +524,9 @@ class PayrollRepository {
                         SELECT from_date, to_date, half_day, hours, category FROM leave_requests
                         WHERE account_id = ? AND status = 'approved' AND from_date <= ? AND to_date >= ?""")
                 .params(accountId, Date.valueOf(last), Date.valueOf(first))
-                .query(rs -> {
+                // The cast is for Eclipse's compiler (VS Code Java): it calls this lambda, with a switch
+                // expression inside, ambiguous with ResultSetExtractor and writes classes that fail at run time.
+                .query((RowCallbackHandler) rs -> {
                     String half = rs.getString(3), cat = rs.getString(5);
                     double hours = rs.getDouble(4);
                     String label = cat.substring(0, 1).toUpperCase() + cat.substring(1) + " leave";
@@ -467,27 +547,39 @@ class PayrollRepository {
         return out;
     }
 
-    void insertLine(YearMonth ym, long accountId, boolean linked, double basic, double hra, double other, double fullGross,
-                    PayrollRules.Computed c, Correction corr, String daysJson) {
+    void insertLine(YearMonth ym, Employee e, double fullGross, PayrollRules.Computed c, Correction corr, String daysJson) {
+        // net with the kept bonus / PF / miscellaneous, the same formula as addDeductions
+        double net = PayrollRules.net(c.gross(), c.cut(), c.otPay(), corr.bonus(), corr.pf(), corr.miscellaneous());
         db.sql("""
                         INSERT INTO payroll_lines (month, account_id, linked, basic, hra, other_allowance, full_gross,
                             gross, working_days, missed_h, correction_h, correction_note, day_rate, hour_rate,
-                            cut, net, days, ot_days, ot_pay)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
-                .params(Date.valueOf(ym.atDay(1)), accountId, linked, basic, hra, other, fullGross,
+                            cut, net, days, ot_days, ot_pay, bonus, pf, miscellaneous, employer_pf, gratuity, variable_pay)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                .params(Date.valueOf(ym.atDay(1)), e.accountId(), e.enroll() != null, e.basic(), e.hra(), e.other(), fullGross,
                         c.gross(), c.workingDays(), c.missedHours(), corr.hours(), corr.note(), c.dayRate(), c.hourRate(),
-                        c.cut(), c.net(), daysJson, c.otDays(), c.otPay())
+                        c.cut(), net, daysJson, c.otDays(), c.otPay(), corr.bonus(), corr.pf(), corr.miscellaneous(),
+                        e.employerPf(), e.gratuity(), e.variablePay())
                 .update();
     }
 
-    /** Director's correction on a line; recomputes cut and net (overtime stays). 0 = no such line. */
+    /** Director's correction on a line; recomputes cut and net (overtime, bonus, PF, misc stay). 0 = no such line. */
     int correct(YearMonth ym, long accountId, double hours, String note) {
         return db.sql("""
                         UPDATE payroll_lines SET correction_h = ?, correction_note = ?,
                             cut = ROUND(hour_rate * GREATEST(0, missed_h + ?::numeric), 2),
-                            net = GREATEST(0, gross - ROUND(hour_rate * GREATEST(0, missed_h + ?::numeric), 2)) + ot_pay
+                            net = GREATEST(0, gross - ROUND(hour_rate * GREATEST(0, missed_h + ?::numeric), 2)
+                                              - pf - miscellaneous) + ot_pay + bonus
                         WHERE month = ? AND account_id = ?""")
                 .params(hours, note, hours, hours, Date.valueOf(ym.atDay(1)), accountId).update();
+    }
+
+    /** Director adds bonus, PF, and miscellaneous deductions to a line; recomputes net. 0 = no such line. */
+    int addDeductions(YearMonth ym, long accountId, double bonus, double pf, double miscellaneous) {
+        return db.sql("""
+                        UPDATE payroll_lines SET bonus = ?, pf = ?, miscellaneous = ?,
+                            net = GREATEST(0, gross - cut - ? - ?) + ot_pay + ?
+                        WHERE month = ? AND account_id = ?""")
+                .params(bonus, pf, miscellaneous, pf, miscellaneous, bonus, Date.valueOf(ym.atDay(1)), accountId).update();
     }
 
     void finalizeRun(YearMonth ym, long by) {
@@ -534,7 +626,7 @@ class PayrollRepository {
 
     /**
      * Requests still waiting for a decision that touch the month, for people in its run:
-     * missed-punch fixes, overtime claims and leave. Oldest first.
+     * missed-punch fixes, overtime claims, on-duty requests and leave. Oldest first.
      */
     List<PayrollService.PendingRequest> pendingRequests(YearMonth ym) {
         List<String> parts = new ArrayList<>();
@@ -548,6 +640,12 @@ class PayrollRepository {
                        trim(to_char(o.days, 'FM990.99')) || ' day · ' || o.reason
                 FROM overtime_claims o
                 WHERE o.status = 'pending' AND o.day BETWEEN :first AND :last AND o.account_id """ + IN_RUN);
+        if (tableExists("on_duty_requests")) parts.add("""
+                SELECT 'onduty', d.id, d.account_id, d.from_date, d.to_date,
+                       d.place || ' · ' || to_char(d.start_time, 'HH24:MI') || '-' || to_char(d.end_time, 'HH24:MI')
+                           || ' · ' || d.purpose
+                FROM on_duty_requests d
+                WHERE d.status = 'pending' AND d.from_date <= :last AND d.to_date >= :first AND d.account_id """ + IN_RUN);
         parts.add("""
                 SELECT 'leave', l.id, l.account_id, l.from_date, l.to_date,
                        l.category || ' · ' || trim(to_char(l.days, 'FM990.99')) || ' day(s) · ' || l.reason
@@ -567,13 +665,18 @@ class PayrollRepository {
 
     /**
      * Past days in the month where someone in the run has an odd number of device punches (an in
-     * without an out) and no fix waiting or approved: the day only counts from first to last punch.
+     * without an out) and no fix or on-duty request waiting or approved: the day only counts from
+     * first to last punch.
      */
     List<PayrollService.MissingPunch> missingPunches(YearMonth ym) {
-        String noFix = tableExists("punch_fixes") ? """
+        String noFix = (tableExists("punch_fixes") ? """
                   AND NOT EXISTS (SELECT 1 FROM punch_fixes f WHERE f.account_id = a.id
                                   AND f.day = p.punch_time::date AND f.status IN ('pending','approved'))
-                """ : "";
+                """ : "") + (tableExists("on_duty_requests") ? """
+                  AND NOT EXISTS (SELECT 1 FROM on_duty_requests o WHERE o.account_id = a.id
+                                  AND p.punch_time::date BETWEEN o.from_date AND o.to_date
+                                  AND o.status IN ('pending','approved'))
+                """ : "");
         return db.sql("""
                         SELECT a.id, COALESCE(NULLIF(a.full_name,''), a.email), p.punch_time::date,
                                array_agg(to_char(p.punch_time, 'HH24:MI') ORDER BY p.punch_time)
@@ -611,6 +714,12 @@ class PayrollRepository {
             out.put("overtime", count("""
                     SELECT count(*) FROM overtime_claims WHERE status = 'approved' AND decided_at > :gen
                       AND day BETWEEN :first AND :last AND account_id """ + IN_RUN, gen, first, last, ym));
+        if (tableExists("on_duty_requests"))
+            out.put("onduty", count("""
+                    SELECT count(*) FROM on_duty_requests
+                    WHERE ((status = 'approved' AND decided_at > :gen)
+                           OR (status = 'cancelled' AND decided_at IS NOT NULL AND cancelled_at > :gen))
+                      AND from_date <= :last AND to_date >= :first AND account_id """ + IN_RUN, gen, first, last, ym));
         out.put("leave", count("""
                 SELECT count(*) FROM leave_requests
                 WHERE ((status = 'approved' AND decided_at > :gen)

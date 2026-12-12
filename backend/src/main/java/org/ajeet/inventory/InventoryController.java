@@ -46,12 +46,13 @@ class InventoryController {
         return out;
     }
 
-    /** {itemId, quantity, reason?}. */
+    /** {itemId, quantity, reason?, priority?}. */
     @PostMapping("/requests")
     ResponseEntity<Map<String, Object>> request(@CurrentAccount AuthService.Account me,
                                                 @RequestBody(required = false) byte[] raw) {
         JsonNode b = json.read(raw);
-        long id = inventory.request(me, b.path("itemId").asLong(0), wholeNumber(b, "quantity"), b.path("reason").asString(""));
+        long id = inventory.request(me, b.path("itemId").asLong(0), wholeNumber(b, "quantity"),
+                                   b.path("reason").asString(""), b.path("priority").asString(null));
         return ResponseEntity.status(201).body(Map.of("ok", true, "id", id));
     }
 
@@ -77,22 +78,24 @@ class InventoryController {
         return out;
     }
 
-    /** In-charge: {name, description?, stock}. */
+    /** In-charge: {name, description?, stock, brand?, category?, sku?}. */
     @PostMapping("/items")
     ResponseEntity<Map<String, Object>> addItem(@CurrentAccount AuthService.Account me,
                                                 @RequestBody(required = false) byte[] raw) {
         JsonNode b = json.read(raw);
-        long id = inventory.addItem(me, b.path("name").asString(""), b.path("description").asString(""), wholeNumber(b, "stock"));
+        long id = inventory.addItem(me, b.path("name").asString(""), b.path("description").asString(""), wholeNumber(b, "stock"),
+                b.path("brand").asString(""), b.path("category").asString(""), b.path("sku").asString(""));
         return ResponseEntity.status(201).body(Map.of("ok", true, "id", id));
     }
 
-    /** In-charge: {name, description?, stock, active}. */
+    /** In-charge: {name, description?, stock, active, brand?, category?, sku?}. */
     @PutMapping("/items/{id:[0-9]+}")
     Map<String, Boolean> updateItem(@CurrentAccount AuthService.Account me, @PathVariable String id,
                                     @RequestBody(required = false) byte[] raw) {
         JsonNode b = json.read(raw);
         inventory.updateItem(me, Long.parseLong(id), b.path("name").asString(""), b.path("description").asString(""),
-                wholeNumber(b, "stock"), b.path("active").asBoolean(true));
+                wholeNumber(b, "stock"), b.path("active").asBoolean(true),
+                b.path("brand").asString(""), b.path("category").asString(""), b.path("sku").asString(""));
         return Map.of("ok", true);
     }
 
@@ -122,6 +125,32 @@ class InventoryController {
     Map<String, Boolean> removeIncharge(@CurrentAccount AuthService.Account me, @PathVariable String id) {
         Guard.requireRole(me, AuthService.DIRECTOR);
         inventory.removeIncharge(Long.parseLong(id));
+        return Map.of("ok", true);
+    }
+
+    // ----------------------------------------------------------------- returns
+
+    /** Employee requests item return: {requestId, reason?}. */
+    @PostMapping("/returns")
+    ResponseEntity<Map<String, Object>> requestReturn(@CurrentAccount AuthService.Account me,
+                                                      @RequestBody(required = false) byte[] raw) {
+        JsonNode b = json.read(raw);
+        long id = inventory.requestReturn(me, b.path("requestId").asLong(0), b.path("reason").asString(""));
+        return ResponseEntity.status(201).body(Map.of("ok", true, "id", id));
+    }
+
+    /** In-charge: list pending returns. */
+    @GetMapping("/returns")
+    Map<String, List<InventoryService.Return>> returns(@CurrentAccount AuthService.Account me) {
+        return Map.of("returns", inventory.returns(me));
+    }
+
+    /** In-charge: inspect return and decide: {condition: 'good'|'damaged', note?}. */
+    @PostMapping("/returns/{id:[0-9]+}/inspect")
+    Map<String, Boolean> inspectReturn(@CurrentAccount AuthService.Account me, @PathVariable String id,
+                                      @RequestBody(required = false) byte[] raw) {
+        JsonNode b = json.read(raw);
+        inventory.inspectReturn(me, Long.parseLong(id), b.path("condition").asString(""), b.path("note").asString(""));
         return Map.of("ok", true);
     }
 

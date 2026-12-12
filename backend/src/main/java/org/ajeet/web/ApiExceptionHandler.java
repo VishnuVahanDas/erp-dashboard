@@ -45,6 +45,12 @@ class ApiExceptionHandler {
         return error(400, "request body is not valid JSON");
     }
 
+    /** An upload over spring.servlet.multipart.max-file-size (expense receipts: 5 MB). */
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    ResponseEntity<ApiError> tooLarge(Exception e) {
+        return error(400, "attachment must be smaller than 5 MB");
+    }
+
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiError> failed(Exception e) {
         log.error("request failed", e);

@@ -1,5 +1,7 @@
 package org.ajeet.payroll;
 
+import org.ajeet.overtime.OvertimeService;
+
 import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -17,13 +19,17 @@ import java.util.Map;
  * Day rate = monthly gross / days in that month; hour rate = day rate / 8.
  * Each working day (Mon-Sat, not a holiday, from the salary's start date, up to
  * yesterday while the month is running) needs an 8:30 h first-to-last punch
- * span (lunch included), lowered by approved leave (full day: skipped;
+ * span (lunch included; an approved punch fix or on-duty request widens it,
+ * see widen), lowered by approved leave (full day: skipped;
  * half-day: 4 h; late/early of X h: 8:30 - X h). Missed time per day is capped
  * at 8 h (an absent day costs one day's pay); up to 10 minutes is forgiven,
  * anything more is rounded up to the next half hour. Cut = hour rate *
  * (missed + director's correction). Approved overtime (quarter days for whole
  * hours past a 9:00 h span, see OvertimeService) adds day rate * overtime days:
- * net = gross - cut + overtime.
+ * net = gross - cut + overtime. Work on a Sunday or holiday (punches, a fix or
+ * on-field hours) is overtime from its first hour, with no claim (see addDayOffWork).
+ * A director's bonus, PF and miscellaneous on a draft line (see {@link #net}) make
+ * it max(0, gross - cut - PF - misc) + overtime + bonus.
  */
 public final class PayrollRules {
 
@@ -100,8 +106,71 @@ public final class PayrollRules {
         double cut = round2(hourRate * Math.max(0, missedHours + correctionHours));
         double otPay = round2(dayRate * otDays);
         return new Computed(workingDays, missedHours, round4(dayRate), round4(hourRate), gross, cut,
-                otDays, otPay, round2(Math.max(0, round2(gross - cut)) + otPay), days);
+                otDays, otPay, net(gross, cut, otPay, 0, 0, 0), days);
     }
+
+    /**
+     * A line's net pay: gross less the cut, PF and miscellaneous (never below 0), plus overtime and
+     * bonus. PayrollRepository.correct and addDeductions apply the same formula in SQL.
+     */
+    static double net(double gross, double cut, double otPay, double bonus, double pf, double miscellaneous) {
+        return round2(Math.max(0, round2(gross - cut - pf - miscellaneous)) + otPay + bonus);
+    }
+
+    // ------------------------------------------------------------- CTC (yearly)
+
+    /** Employer EPF: 12% of basic, on basic up to the PF wage ceiling of 15,000 (so 1,800 a month at most). */
+    static final double EPF_RATE = 0.12;
+    static final double EPF_WAGE_CEILING = 15_000;
+    /** Gratuity provision: 15 days' basic per year of service = basic * 15 / 26 / 12 = 4.81% of basic a month. */
+    static final double GRATUITY_RATE = 0.0481;
+
+    /** The standard employer EPF a month for a monthly basic (a salary may set its own). */
+    static double employerPf(double basic) { return round2(Math.min(basic, EPF_WAGE_CEILING) * EPF_RATE); }
+
+    /** The standard gratuity provision a month for a monthly basic (a salary may set its own). */
+    static double gratuity(double basic) { return round2(basic * GRATUITY_RATE); }
+
+    /**
+     * Cost to Company, a yearly figure: gross salary + employer contributions (EPF, gratuity) for 12 months,
+     * plus variable pay and indirect benefits (given per year). The monthly bonus on a payslip is a payout,
+     * not part of this.
+     */
+    static double annualCtc(double monthlyGross, double employerPf, double gratuity, double variablePayYearly) {
+        return round2(12 * (monthlyGross + employerPf + gratuity) + variablePayYearly);
+    }
+
+    /**
+     * A day's first-to-last span widened by an in and an out from outside the device (an approved
+     * punch fix or on-duty request): the earliest in and the latest out of both. span may be null.
+     */
+    static LocalDateTime[] widen(LocalDateTime[] span, LocalDateTime in, LocalDateTime out) {
+        if (span == null) return new LocalDateTime[]{in, out};
+        return new LocalDateTime[]{span[0].isBefore(in) ? span[0] : in, span[1].isAfter(out) ? span[1] : out};
+    }
+
+    /**
+     * Work on a Sunday or company holiday is overtime from its first hour, with no claim: the day's
+     * whole first-to-last span (device punches, an approved fix, approved on-field hours) is paid
+     * in the overtime bands of OvertimeService.otDays (1-2 h a quarter day, 3-4 h half, 5-6 h three
+     * quarters, 7 h or more a full day). It replaces a smaller overtime claim for that day and is
+     * never added to one. Days after countUntil (later in a running month) aren't paid yet.
+     * fieldNotes: days off with approved on-field work -> what it was; overtime is changed in place.
+     */
+    static void addDayOffWork(Map<LocalDate, Overtime> overtime, Map<LocalDate, LocalDateTime[]> spans,
+                              Map<LocalDate, String> holidays, Map<LocalDate, String> fieldNotes, LocalDate countUntil) {
+        spans.forEach((d, span) -> {
+            if (d.isAfter(countUntil) || (d.getDayOfWeek() != DayOfWeek.SUNDAY && !holidays.containsKey(d))) return;
+            int min = (int) Duration.between(span[0], span[1]).toMinutes();
+            double days = OvertimeService.otDays(min);
+            Overtime claim = overtime.get(d);
+            if (days == 0 || (claim != null && claim.days() >= days)) return;
+            String what = fieldNotes.getOrDefault(d, "worked " + hhmm(span[0]) + "-" + hhmm(span[1]));
+            overtime.put(d, new Overtime(min, days, what + ": day off, overtime " + fmtH(days) + " day"));
+        });
+    }
+
+    private static String hhmm(LocalDateTime t) { return t.toLocalTime().toString().substring(0, 5); }
 
     /** The non-empty notes joined with ", ". */
     private static String notes(String... parts) {

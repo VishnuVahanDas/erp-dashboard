@@ -35,6 +35,11 @@ backend/   Java 25, Spring Boot 4.1 (webmvc, jdbc, actuator), Maven wrapper
                                  creates the shared users/punches tables, before every other repository)
     attendance/PunchFix{Controller,Service,Repository}  /punch-fixes/* missed-punch requests (own table; never
                                  writes punches); approvedPunches feeds the attendance views
+    onduty/OnDuty{Controller,Service,Repository}  /on-duty/* field work outside the office, "On field" in the UI (own table; never
+                                 writes punches): an approved request is an in at its start and an out at its
+                                 end on each day; approvedPunches feeds the attendance views (past days),
+                                 PayrollRepository.mergeApprovedOnDuty widens payroll's day span; on a Sunday /
+                                 holiday it is overtime from the first hour (PayrollRules.addDayOffWork)
     notify/NotificationController  /notifications (the bell), reads the other services
     sync/SyncController          /status, POST /sync, /sync/status (directors)
     sync/SyncRepository          "Sync device" queue + agent heartbeat (shared tables, DDL = sdk's)
@@ -44,16 +49,33 @@ backend/   Java 25, Spring Boot 4.1 (webmvc, jdbc, actuator), Maven wrapper
                                  per week, grouped by month, expire when the week ends); the limit locks the pair
     payroll/Payroll{Controller,Service,Repository}  /payroll/* salaries, holidays, monthly runs; run changes
                                  lock the month, salary changes the person. Finalize waits for no pending
-                                 fix / overtime / leave in the month; reopen (finalized -> draft) needs a
+                                 fix / overtime / on-duty / leave in the month; reopen (finalized -> draft) needs a
                                  reason; history in payroll_run_events (append-only)
-    payroll/PayrollRules         the pay rules (compute, missedMinutes, SHIFT_MIN...): no database, unit-tested
+    payroll/PayrollRules         the pay rules (compute, missedMinutes, SHIFT_MIN...): no database, unit-tested;
+                                 annualCtc (yearly: 12 x (gross + employer EPF + gratuity) + variable pay) and the
+                                 standard employerPf / gratuity rates, which payroll.jsx's salary form copies
     overtime/Overtime{Controller,Service,Repository}  /overtime/* claims (own table); tier rule in
                                  OvertimeService.otDays, counted from a 9:00 h span (OT_START_MIN; a full day for
-                                 cuts is PayrollRules.SHIFT_MIN = 8:30 h); payroll pays approved days
-    inventory/Inventory{Controller,Service,Repository}  /inventory/* items + stock, item requests, the in-charge
+                                 cuts is PayrollRules.SHIFT_MIN = 8:30 h); payroll pays approved days. Sundays /
+                                 holidays are never claimed: PayrollRules.addDayOffWork pays any work on them
+                                 from the first hour, in the same bands
+    inventory/Inventory{Controller,Service,Repository}  /inventory/* items (brand, category, SKU) + stock, item requests, the in-charge
                                  list (own tables; in-charge is a list directors keep, not a role); approve
-                                 locks the item row (FOR UPDATE) before taking stock
-  src/test/java/org/ajeet/       unit tests for the pay, leave and overtime rules
+                                 locks the item row (FOR UPDATE) before taking stock; requests carry a priority;
+                                 a delivery is returned at most once (request row locked + unique index) and
+                                 inspected by another in-charge (good -> back in stock, damaged -> written off)
+    expense/Expense{Controller,Service,Repository}  /expenses/* claims with a receipt upload (multipart, 5 MB):
+                                 pending -> manager/director approves -> an accountant pays (or declines with a
+                                 reason) -> receiver confirms; accountants are a list directors keep
+                                 (expense_accountants, like the inventory in-charges), not a role, and never pay
+                                 a claim that is theirs or pays them; GET ?as=<role> lists what that dashboard
+                                 shows (like the bell)
+    mail/Mail{Controller,Service,Repository}  /mail/* the mailbox: messages to people picked by name (account
+                                 ids) as To / Cc / Bcc; only sender + recipients see a message, Bcc only the
+                                 sender (and each Bcc person themselves), MailService.visible; replies join
+                                 the thread (thread_id), each person sees only their messages of it; append-
+                                 only, read_at per recipient. Replaced issue/ (its tables stay, unused)
+  src/test/java/org/ajeet/       unit tests for the pay, leave, overtime and mail (To / Cc / Bcc) rules
 tools/parity/  API snapshot + diff, to prove a backend refactor changes no response
 frontend/  React 19 + Vite 6, plain JSX, no router or state library
   src/App.jsx    shell, login, role dashboards, attendance views
@@ -61,15 +83,24 @@ frontend/  React 19 + Vite 6, plain JSX, no router or state library
   src/mbo.jsx    MBO module UI (labelled "Objectives") + Performance panel
   src/payroll.jsx  payroll UI: director run / salaries / holidays, manager view, payslips
   src/payslip.jsx  the payslip as an A4 letterhead document for print / "Save as PDF" (COMPANY details,
-                 amount in words); rendered through a portal under <body>, the only thing printed while open
+                 amount in words); rendered through a portal under <body>, the only thing printed while open;
+                 slipAmounts (gross salary, annual CTC from the server, totals) and ctcRows are shared with the
+                 on-screen payslip; keep the page to one A4 sheet (check with a print to PDF)
   src/assets/vyom-logo.png  company logo for documents (from the letterhead; replace with the original file)
   src/team.jsx   People → Teams view and the person details dialog
   src/punchfix.jsx  missed-punch requests + incomplete-day list (employee) and approval queue (dashboard)
+  src/onduty.jsx  "On field" (UI name of on-duty), in Punch history only: request + own list under Missed
+                 punches (employee); waiting cards + a Punches | On field switch (manager / director)
   src/overtime.jsx  overtime claims (employee, in Payslips) and Payroll → Overtime (approve / decline / grant)
   src/inventory.jsx  Inventory tab: own requests + confirm receipt (employee), in-charge desk (requests,
                  items & stock), read-only history (director / manager), in-charge list (director)
   src/orgchart.jsx  Org chart tab (all roles): centred on one person (managers above, peers beside, team
                  below), per-card team toggle, levels over 4 people wrap into a box of rows, search; directors also see the "no reporting manager" list
+  src/expenses.jsx  Expenses tab, scope = dashboard: own claims + money to confirm (employee), decision queue +
+                 team / all history (manager / director), "to pay" queue for an accountant anywhere,
+                 accountants list (director)
+  src/mailbox.jsx   Mailbox tab (same on every dashboard): Inbox / Sent as conversations, compose with
+                 by-name pickers for To / Cc / Bcc (PeoplePicker over usePeople), Reply / Reply all
   src/notify.jsx   notifications bell (GET /api/notifications)
   src/calendar.jsx  My calendar on the employee's My dashboard: holidays, leave and attendance per day;
                  its day rules copy PayrollRules (SHIFT_MIN, HALF_DAY_REQUIRED_MIN, GRACE_MIN), so change both together
@@ -86,7 +117,8 @@ docker-compose.yml  db (postgres:17) + backend + web (nginx), project name pinne
   module in the frontend.
   - **Controller:** `@RequestMapping("/api/...")`; `@CurrentAccount
     AuthService.Account me` first (so the session is checked before the body);
-    `Guard.requireRole` for roles; a body as `@RequestBody(required = false)
+    `Guard.requireRole` for roles (static: call it, don't inject `Guard`, Spring can't build it
+    and the app won't start); a body as `@RequestBody(required = false)
     byte[]` read with `JsonBody`, fields read with defaults
     (`path("x").asString("")`, `asLong(0)`, `JsonBody.number`); path ids as
     `{id:\d+}` strings parsed with `Long.parseLong`; responses are records or
@@ -100,7 +132,7 @@ docker-compose.yml  db (postgres:17) + backend + web (nginx), project name pinne
     ... FOR UPDATE`; a one-per-X rule is best a unique index (catch
     `DuplicateKeyException`). Decisions update `WHERE status = 'pending'`, so the
     first one wins.
-  - **Anything that changes a month's pay** (punch fixes, overtime, leave)
+  - **Anything that changes a month's pay** (punch fixes, overtime, on duty, leave)
     checks that month's payroll isn't finalized through the module's
     `lockedPayroll`, which takes the `payroll-run:<yyyy-MM>` advisory lock
     *shared*; `PayrollRepository.lockMonth` takes it exclusive. The calling
@@ -109,7 +141,11 @@ docker-compose.yml  db (postgres:17) + backend + web (nginx), project name pinne
     pending requests to `PayrollRepository.pendingRequests`.
   - **SQL in text blocks:** Java strips trailing spaces on each text-block line,
     so `"""...account_id """ + "IN (...)"` becomes `account_idIN`. Start
-    a joined fragment with its own space (see `IN_RUN`).
+    a joined fragment with its own space (see `IN_RUN`). The same goes for
+    `WHERE """ + where + """ORDER BY...` (`WHEREr.id = ?ORDER BY`): end the text
+    block on its own line and join `"WHERE (" + where + ") ORDER BY ..."`.
+    INSERTs that must return the new id use `RETURNING id` with
+    `.query(Long.class).single()`; `.update()` returns the row count.
   - **Repository:** SQL on `JdbcClient` (no JPA). It creates its own tables in
     its constructor (next point); `@DependsOn` when its tables reference another
     area's (`authRepository` for accounts).
@@ -132,8 +168,12 @@ docker-compose.yml  db (postgres:17) + backend + web (nginx), project name pinne
   new endpoint must enforce this scoping on the server, not just in the UI.
   Directors report to nobody: `AuthService` refuses reporting lines for a
   director and clears them when someone becomes one.
-- **Audit trails are append-only.** MBO entries are never edited or deleted,
-  and leave decisions record who decided and when. Keep it that way.
+- **Audit trails are append-only.** MBO entries and mail messages are never
+  edited or deleted, and leave decisions record who decided and when. Keep it
+  that way.
+- **Bcc stays hidden on the server.** `MailService.visible` decides what each
+  person sees of a message's recipients; never send the full Bcc list to anyone
+  but the sender, and keep its unit test (`MailRulesTest`) passing.
 - **Time:** punch times are device-local wall-clock times (`LocalDateTime`, no
   zone). Created/decided timestamps are `TIMESTAMPTZ` with `now()` in UTC.
   Don't mix the two.
@@ -141,6 +181,12 @@ docker-compose.yml  db (postgres:17) + backend + web (nginx), project name pinne
   fragment, as `leave.jsx` does). `.panel` has `backdrop-filter`, which makes it
   the containing block for `position: fixed`, so a dialog inside it is squeezed
   into the panel instead of covering the screen.
+- **Every tab in OpsView needs a `titles` entry** (`titles[tab][0]` renders the
+  header): a tab without one throws and blanks the whole manager / director
+  dashboard. A new module's tab also gets its waiting count (`count`) and bell
+  items in `NotificationController`, like leave and expenses.
+- **A new role value** must also be added to the `account_roles` CHECK in
+  `AuthRepository` (create + the drop/add migration), or saving it fails.
 - Derived views (like the MBO Performance panel) can be computed in the
   frontend from data already loaded when that's enough. Add an API only when
   the data isn't already available.
@@ -166,13 +212,19 @@ docker compose up -d --build                      # full stack as in production 
 ```
 
 Before committing:
-- `cd backend && ./mvnw -q test` must pass: unit tests for the pay, leave and
-  overtime rules (`backend/src/test/`). Change a rule → change its test in the
+- `cd backend && ./mvnw -q test` must pass: unit tests for the pay, leave,
+  overtime and mail rules (`backend/src/test/`). Change a rule → change its test in the
   same commit, and say why in the message.
 - `cd backend && ./mvnw -q -DskipTests package` must succeed.
 - `cd frontend && npm run build` must succeed.
 - No local JDK 25 / Node? `docker compose build backend web` runs the same
   Maven and Vite builds inside the images.
+- VS Code's Java extension compiles with Eclipse's compiler into
+  `backend/target/classes`. Where it disagrees with javac, it writes a class that
+  throws "Unresolved compilation problem" at run time, and a local jar packaged
+  without `clean` can ship it. So keep the IDE free of Java errors (an explicit
+  cast settles an ambiguous `query(rs -> ...)`) and run a local jar only after
+  `./mvnw clean package`. The Docker build ignores `target/`, so it isn't affected.
 - For behaviour changes, run the app and check the affected flow for each role
   it touches (director / manager / employee).
 - Backend refactors that must not change the API (such as the Spring Boot move):

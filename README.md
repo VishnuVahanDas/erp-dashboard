@@ -22,6 +22,7 @@ web-dashboard/
 │       ├── orgchart/OrgChart{Controller,Service,Repository}.java  the org chart (read-only, everyone)
 │       ├── attendance/Attendance{Controller,Service,Repository}.java  punches + device users, read side
 │       ├── attendance/PunchFix{Controller,Service,Repository}.java  missed-punch requests and approved fixes
+│       ├── onduty/OnDuty{Controller,Service,Repository}.java  on-duty (field work) requests and approvals
 │       ├── sync/SyncController.java        Spring controller: /status, device sync
 │       ├── sync/SyncRepository.java        "Sync device" queue + agent heartbeat
 │       ├── leave/Leave{Controller,Service,Repository}.java  leave requests, approvals, company + personal yearly quotas (LTS)
@@ -29,7 +30,10 @@ web-dashboard/
 │       ├── payroll/Payroll{Controller,Service,Repository}.java  salaries, holidays, monthly payroll runs, payslips
 │       ├── payroll/PayrollRules.java       the pay rules (no database; unit-tested)
 │       ├── overtime/Overtime{Controller,Service,Repository}.java  overtime claims and approvals (quarter-day tiers)
-│       └── inventory/Inventory{Controller,Service,Repository}.java  items, stock, item requests, in-charges
+│       ├── inventory/Inventory{Controller,Service,Repository}.java  items, stock, item requests, returns, in-charges
+│       ├── expense/Expense{Controller,Service,Repository}.java  expense claims, receipts, accountants, receiver
+│       ├── mail/Mail{Controller,Service,Repository}.java  the mailbox: messages by name, To / Cc / Bcc
+│       └── photo/Photo{Controller,Service,Repository}.java  employee profile photos (100 KB max per person)
 ├── tools/parity/        API snapshot + diff (see Testing)
 └── frontend/            React 19 + Vite 6 (Node 22, see .nvmrc)
 ```
@@ -74,7 +78,7 @@ your database; without an agent the dashboard shows it as offline.
 ### Testing
 
 ```bash
-cd backend && ./mvnw -q test      # unit tests: pay (PayrollRules.compute), leave day counting, overtime bands
+cd backend && ./mvnw -q test      # unit tests: pay (PayrollRules.compute), leave day counting, overtime bands, mail To/Cc/Bcc
 ```
 
 **API parity check** (for backend changes that must not change any response):
@@ -120,6 +124,7 @@ There is no self sign-up. Accounts are created inside the portal:
 | Manager  | See attendance of the people who report to them; add **employees** only (must name at least one reporting manager); set a reportee's personal leave quota. |
 | Employee | See their own attendance. Every account is an employee, except a director who is only a director (not on the staff): for a director the Employee role can be unticked, which removes their My dashboard and the "No employee ID / No designation" placeholders on the org chart. Removing Director from such a person makes them an employee again. |
 | Inventory in-charge | Not a role but a list a director keeps (**Inventory → Inventory in-charges**); any account can be on it. Keeps the items and stock and approves or declines item requests (never their own). |
+| Accountant | Not a role but a list a director keeps (**Expenses → Accountants** on the director dashboard); any account can be on it. Pays approved expense claims or declines them with a reason (never a claim that is theirs or pays them) and may open any claim. |
 
 One person can hold several roles; the sidebar switcher changes the dashboard
 (the last choice is remembered per browser). An employee can report to several
@@ -165,12 +170,23 @@ team size, never email or PAN. A director without the Employee role (director
 only) shows no "No employee ID" / "No designation" placeholders (a designation
 set for them still shows).
 
+### Photos
+
+Employees can upload a profile photo (optional) on **My dashboard**. The photo
+replaces initials everywhere it appears (org chart, People, leave and expense
+queues, etc). Any signed-in user can view a colleague's photo. Upload is **150 KB
+max** per person; directors can remove any photo; employees can remove their own.
+Photos are stored in the database and cached by the browser for 24 hours.
+
 | Method | Path | Who | Body / result |
 | ------ | ---- | --- | ------------- |
 | POST | `/api/auth/login` | anyone | `{email, password}` → account + `roles` + `token` |
 | POST | `/api/auth/password` | signed in | `{current, next}` |
-| GET  | `/api/attendance/my` | employee | own punches, plus approved fixes as entries with `addedBy` (the approver) |
-| GET  | `/api/attendance/team[?range=today]` | manager | reportees' punches (+ approved fixes, as above) |
+| GET  | `/api/photos/{accountId}` | signed in | binary image data (or 404 if no photo); jpeg, cached 24 h |
+| POST | `/api/photos` | signed in | multipart: `photo` field, under 150 KB; uploads for the current user |
+| DELETE | `/api/photos/{accountId}` | account owner, director | remove a photo |
+| GET  | `/api/attendance/my` | employee | own punches, plus approved fixes and on-duty days (past days; `verifyLabel` "On field · place") as entries with `addedBy` (the approver) |
+| GET  | `/api/attendance/team[?range=today]` | manager | reportees' punches (+ approved fixes and on-duty days, as above; not for `today`) |
 | GET  | `/api/notifications?as=employee\|manager\|director` | signed in (a role you hold) | items waiting on you in that role: `{kind, id, title, detail, tab, at}` |
 | GET  | `/api/punch-fixes/my` | signed in | own missed-punch requests |
 | GET  | `/api/punch-fixes/missing` | signed in | own past days (last 31, month not locked) with an odd number of punches and no fix asked for: `{day, punches: [HH:mm]}` |
@@ -178,8 +194,14 @@ set for them still shows).
 | POST | `/api/punch-fixes/{id}/cancel` | owner | while pending |
 | GET  | `/api/punch-fixes/team` | manager (reportees), director (all) | requests to decide |
 | POST | `/api/punch-fixes/{id}/approve`, `/reject` | director, the person's manager (never own) | `{note}`: optional to approve (a comment), required to reject; shown to the employee |
-| GET  | `/api/attendance/person/{accountId}?month=YYYY-MM` | director (anyone), manager (reportees) | one person's punches that month (+ approved fixes) + `linked`; for the People details |
-| GET  | `/api/attendance/today`, `/all` | director | everyone's punches (`/all` + approved fixes) |
+| GET  | `/api/on-duty/my` | signed in | own on-duty requests: `{id, from, to, start, end, days, place, purpose, status, decidedBy, note, ...}` |
+| POST | `/api/on-duty` | signed in | `{from, to, start: HH:mm, end: HH:mm, place, purpose}` — at most 31 days with at least one working day, no overlap with your own pending / approved requests, no date in a finalized/paid payroll month |
+| POST | `/api/on-duty/{id}/approve`, `/reject` | director, the person's manager (never own) | `{note}`: optional to approve, required to reject; first decision wins; approve refused in a finalized/paid payroll month |
+| POST | `/api/on-duty/{id}/cancel` | owner, the person's manager, director | owner: pending, or approved and not started; an approved request in a finalized/paid payroll month can't be cancelled |
+| GET  | `/api/on-duty/team` | manager | reportees' requests (never your own) |
+| GET  | `/api/on-duty/all` | director | everyone's requests |
+| GET  | `/api/attendance/person/{accountId}?month=YYYY-MM` | director (anyone), manager (reportees) | one person's punches that month (+ approved fixes and on-duty days) + `linked`; for the People details |
+| GET  | `/api/attendance/today`, `/all` | director | everyone's punches (`/all` + approved fixes and on-duty days) |
 | GET  | `/api/team` | manager | reportees (one row per project line) |
 | GET  | `/api/people` | director | everyone + roles + `reportsTo` + `employeeCode` + `pan` + `designation` |
 | GET  | `/api/people/options` | director, manager | pickable managers + unlinked device users |
@@ -211,6 +233,32 @@ personal / 6 sick. Leave touching a month whose payroll is finalized or paid
 can't be applied for, approved, or cancelled once approved (the payslip is
 already fixed); rejecting or withdrawing a pending request still works. A
 director reopens the month first (see Payroll).
+
+**On field (work outside the office):** for a site, a client or another city,
+where there is no device to punch. It lives in **Punch history** only (the API
+and table keep the name on-duty). The employee asks from the **On field** panel
+under "Missed punches", before going or after coming back: dates (up to 31
+days), the hours each day (full day 09:00–18:00, morning, afternoon or other
+times), where and what the work was. Their reporting manager or a director
+approves it, or declines it with a reason, from the "On field waiting" cards at
+the top of their Punch history (Team punches for a manager; the tab shows the
+waiting count), and finds every request under Punch history → **On field**;
+nobody decides their own and the first decision wins. An
+approved request counts like a punch in at its start and a punch out at its end
+on each day of the range: payroll widens the day's span with it, exactly as for
+a missed-punch fix, so office in the morning plus a site in the afternoon still
+makes a full day. The punch history views show those entries as "On field ·
+place" (past days only; My calendar counts them as worked through the same
+entries), and the "you didn't punch properly" reminder and payroll's
+missing-punch warning skip days covered by a pending or approved request. It
+uses no leave. On a working day it isn't overtime (a manager can still grant
+overtime for a long day in the field). **On a Sunday or company holiday it is
+overtime from the first hour**, like any work on a day off (see Overtime):
+approving the request approves it, and 09:00–18:00 on a Sunday pays a full
+day on top of the salary. A request may cover only days off; someone who
+rested on a Sunday in the middle sends two requests. One open request per
+person per day. Like leave, it can't be sent, approved or
+cancelled once approved in a month whose payroll is finalized or paid.
 
 **Personal quotas:** quotas differ per person. A director (anyone) or the
 person's manager (their reportees) sets that person's own days per category
@@ -277,7 +325,7 @@ browser from the threads the tab already loads; there is no extra API.
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
-| GET / POST | `/api/payroll/salaries` | director, manager | salary rows with `status` (managers: their reportees) / `{accountId, basic, hra?, otherAllowance?, effectiveFrom}` adds an approved row — directors for anyone, managers for their reportees, never yourself |
+| GET / POST | `/api/payroll/salaries` | director, manager | salary rows with `status`, `employerPf`, `gratuity`, `variablePay` and `annualCtc` (managers: their reportees) / `{accountId, basic, hra?, otherAllowance?, effectiveFrom, employerPf?, gratuity?, variablePay?}` adds an approved row — directors for anyone, managers for their reportees, never yourself. `employerPf` / `gratuity` are a month (left out: the standard rates), `variablePay` a year (left out: 0) |
 | POST | `/api/payroll/salaries/{id}/approve`, `/reject` | director, the person's manager | `{note}` (required to reject); pending proposals only, first decision wins |
 | GET  | `/api/payroll/recommendations` | director, manager | recommendations (managers: their reportees) with `status` pending/accepted/declined |
 | POST | `/api/payroll/recommendations` | manager (reportees only) | `{accountId, startDate?, note?}` — put someone on payroll without an amount |
@@ -289,13 +337,17 @@ browser from the threads the tab already loads; there is no extra API.
 | GET  | `/api/payroll/runs/{yyyy-MM}/{accountId}/days` | director, the employee, their manager | day-by-day breakdown (finalized months for non-directors) |
 | POST | `/api/payroll/runs/{yyyy-MM}/generate` | director | (re)builds a draft month; corrections are kept |
 | POST | `/api/payroll/runs/{yyyy-MM}/{accountId}/correction` | director | `{hours, note}` ± missed hours, draft only; note required |
-| GET  | `/api/payroll/runs/{yyyy-MM}/checks` | director | before finalizing: `pending` requests (`{kind: punch\|overtime\|leave, id, accountId, name, from, to, detail}`), `changed` (decisions since the draft was generated, kind → count), `missingPunches` (`{accountId, name, day, punches}`, warning only) and the month's `history` (`{action: finalized\|reopened\|paid, by, note, at}`, newest first) |
+| POST | `/api/payroll/runs/{yyyy-MM}/{accountId}/deductions` | director | `{bonus, pf, miscellaneous}` (each ≥ 0), draft only; recomputes net |
+| GET  | `/api/payroll/runs/{yyyy-MM}/checks` | director | before finalizing: `pending` requests (`{kind: punch\|overtime\|onduty\|leave, id, accountId, name, from, to, detail}`), `changed` (decisions since the draft was generated, kind → count), `missingPunches` (`{accountId, name, day, punches}`, warning only) and the month's `history` (`{action: finalized\|reopened\|paid, by, note, at}`, newest first) |
 | POST | `/api/payroll/runs/{yyyy-MM}/finalize`, `/paid` | director | draft → finalized (locked) → paid `{paidOn?}`; finalize is refused (400) while `checks` shows anything `pending` or `changed` |
 | POST | `/api/payroll/runs/{yyyy-MM}/reopen` | director | `{reason}` required: finalized → draft; refused for a paid month |
 | GET  | `/api/payroll/my` | signed in | own finalized/paid payslips |
 | GET  | `/api/payroll/person/{accountId}` | director (every month), the person's manager, self (finalized/paid months) | one person's lines across months, newest first |
 
-Lines carry `overtimeDays` and `overtimePay`; each day of the breakdown carries
+Lines carry `overtimeDays` and `overtimePay`, and the CTC parts of the salary
+they were built from (`employerPf`, `gratuity`, `variablePay`, `annualCtc`, kept
+with the line like basic and HRA, so a later raise doesn't change an old
+payslip); each day of the breakdown carries
 `otMin` and `otDays`; a run carries `overtimeChanged` (a draft with overtime
 approved after it was generated, so it needs regenerating) and, for directors,
 the latest reopen: `reopenedAt`, `reopenedBy`, `reopenNote` (null otherwise).
@@ -303,12 +355,12 @@ the latest reopen: `reopenedAt`, `reopenedBy`, `reopenNote` (null otherwise).
 | Method | Path | Who | Notes |
 |---|---|---|---|
 | GET  | `/api/overtime/my` | signed in | `{claims, available}`: own claims, and own past days (last 62, month not locked) with overtime that nobody claimed |
-| POST | `/api/overtime` | signed in | `{day, reason?}` — a past day whose punches show a 10:00 h span or more; the server works out the overtime |
+| POST | `/api/overtime` | signed in | `{day, reason?}` — a past working day whose punches show a 10:00 h span or more; the server works out the overtime. Sundays / holidays are refused (paid automatically) |
 | POST | `/api/overtime/{id}/cancel` | owner | while pending |
 | GET  | `/api/overtime/team` | director (all), manager (reportees) | `{claims, available}` to decide or approve directly |
 | GET  | `/api/overtime/person/{accountId}` | director, the person's manager, self | one person's claims |
 | POST | `/api/overtime/{id}/approve`, `/reject` | director, the person's manager (never own) | `{note}`: optional to approve, required to reject; approving re-reads the punches |
-| POST | `/api/overtime/grant` | director, the person's manager (never own) | `{accountId, day, note?}` — approve a day without a claim |
+| POST | `/api/overtime/grant` | director, the person's manager (never own) | `{accountId, day, note?}` — approve a working day without a claim (not a Sunday / holiday) |
 
 **Payroll:** fixed monthly salary (basic + HRA + other allowance), cut only for
 hours missed, plus approved overtime. Day rate = gross ÷ days in that month
@@ -320,11 +372,32 @@ rounded up to the next half hour. Sundays and holidays are paid. While a month
 is running, only days up to yesterday count. Someone whose first salary row
 starts mid-month is paid from that date. The director can add a ± hours
 correction with a note (forgotten punch, unlinked account) before finalizing;
-a finalized month can't change. Net pay = gross − cut + overtime pay.
+a finalized month can't change. On a draft month the director can also add a
+**bonus**, **PF** and **miscellaneous** deduction per person (Payroll → the
+month → **Deductions**). Net pay = max(0, gross − cut − PF − miscellaneous) +
+overtime pay + bonus (`PayrollRules.net`). Regenerating the month keeps the
+corrections, bonus, PF and miscellaneous already entered. The payslip (on
+screen and the downloaded PDF, one A4 page) always lists bonus, cut, PF and
+miscellaneous (₹0.00 when they don't apply), a summary row (gross / month,
+bonus, cut, PF + misc, net pay, annual CTC) and the CTC structure per month and
+per year; the director's month table has Bonus and PF + misc columns.
+
+**CTC (Cost to Company)** is yearly, as in a standard Indian salary structure:
+**CTC = 12 × (gross salary + employer EPF + gratuity) + variable pay & indirect
+benefits** (`PayrollRules.annualCtc`). Each salary row keeps the employer's
+part: employer EPF a month (standard: 12% of basic on basic up to the ₹15,000
+PF wage ceiling, so ₹1,800 at most), gratuity a month (standard: 4.81% of
+basic, i.e. 15 days' basic per year of service) and variable pay & indirect
+benefits a year (performance pay, insurance...). The salary form fills EPF and
+gratuity at the standard rates from the basic until they are changed (0 for
+someone without PF). Salary rows from before this got the standard rates and no
+variable pay. The employer's EPF and gratuity aren't paid out monthly, and a
+month's bonus is a payout, not part of CTC. The Salaries table shows each
+person's annual CTC.
 
 **Finalizing and reopening:** a month can only be finalized once nothing for
-it is waiting: no pending missed-punch fix, overtime claim or leave request
-(for people in that month's run). A fix, claim or leave decided after the draft
+it is waiting: no pending missed-punch fix, overtime claim, on-duty request or
+leave request (for people in that month's run). A fix, claim, on-duty request or leave decided after the draft
 was generated (or a salary approved since) also blocks it until the director
 regenerates, so the locked numbers include it. Days with a **missing punch**
 (an odd number of device punches, no fix asked for) are only a warning: the
@@ -335,13 +408,14 @@ it's finalized again, and requests for the month can be decided again. A
 **paid** month can't be reopened (the money is out); correct it in the next
 month. Finalize, reopen and paid are kept, with who and when, in
 `payroll_run_events` (append-only), shown as the month's **History**. Punch
-fix, overtime and leave writes take the month's payroll lock shared, so
+fix, overtime, on-duty and leave writes take the month's payroll lock shared, so
 nothing slips in while a month is being finalized.
 
-**Overtime:** counted past the 9 h office day (first to last punch, 1 h lunch
-included, widened by an approved missed-punch fix), in whole hours rounded
-down, one quarter day per 2-hour band. 8:30 h is a full day with no cut; between
-8:30 and 10:00 nothing is cut or paid.
+**Overtime:** on a working day, counted past the 9 h office day (first to last
+punch, 1 h lunch included, widened by an approved missed-punch fix; on-field
+time doesn't count, a manager grants overtime for a long day in the field), in
+whole hours rounded down, one quarter day per 2-hour band. 8:30 h is a full day
+with no cut; between 8:30 and 10:00 nothing is cut or paid.
 
 | Span (in → out) | Whole hours past 9 h | Paid |
 |---|---|---|
@@ -351,8 +425,17 @@ down, one quarter day per 2-hour band. 8:30 h is a full day with no cut; between
 | 14:00 – 15:59 | 5–6 | ¾ day |
 | 16:00 or more | 7+ | 1 day (the most for one day) |
 
-The same rule applies on any day, Sundays
-and holidays included. Only approved overtime is paid, at the day rate
+**Sundays and company holidays:** any work on them is overtime from the first
+hour, with no claim. Payroll takes the day's whole span (device punches, an
+approved missed-punch fix, approved on-field hours) and pays it in the same
+bands counted from zero: 1–2 h ¼ day, 3–4 h ½, 5–6 h ¾, 7 h or more 1 day (so
+09:00–18:00 on a Sunday pays a full day); a single punch is no span and pays
+nothing. It replaces a smaller claim for that day (approved before this rule)
+and is never added to one; days later in a running month are paid once they
+have passed. Those days aren't offered in **Overtime**, and claiming or granting
+one is refused (400).
+
+On working days only approved overtime is paid, at the day rate
 (overtime days × gross ÷ days in the month), in the month it was worked. An
 employee claims a past day from **Payslips → Overtime**, where days whose
 punches show overtime are listed; their reporting manager or a director
@@ -375,8 +458,9 @@ reason. Managers open Payroll on **My team**: every reportee with their payroll
 status, **Add reportee to payroll** / **Set salary** / **Change**, and the
 requests waiting for them. Directors still see and decide everything. Each line stores its day-by-day breakdown as
 generated, so a payslip doesn't change if punches are re-synced later. An approved missed-punch
-fix widens that day's span (earliest in, latest out of device punches and the
-fix) and is noted in the breakdown; pending or rejected fixes are ignored.
+fix or on-duty request widens that day's span (earliest in, latest out of device
+punches, the fix and the field work) and is noted in the breakdown; pending or
+rejected ones are ignored.
 Employees see finalized months in a **Payslips** tab; **Download PDF** prints
 the payslip as one A4 page on the company letterhead (logo, address, phone,
 email; net pay also in words) through the browser's "Save as PDF", named
@@ -386,11 +470,12 @@ Directors can export a month as CSV for the bank or accountant.
 
 **Notifications:** the bell in the header lists what's waiting on you in the
 role you're viewing as — as a director or manager: pending leave, punch fixes,
-payroll recommendations / proposals and MBOs on your turn, for the people you
+on-field requests, payroll recommendations / proposals and MBOs on your turn, for the people you
 can decide for; as an employee: MBOs on your turn and your own leave / punch
-fixes decided in the last week, and items approved for them to confirm (or
+fixes / on-field requests decided in the last week, and items approved for them to confirm (or
 declined in the last week). An inventory in-charge also gets pending item
-requests in every role. In every role it also lists your own days with
+requests in every role. In every role it also lists your newest unread
+messages ("Message from …", with "· cc" / "· bcc" when you weren't in To) and your own days with
 a missing punch ("You didn't punch properly"); clicking one opens your
 employee Punch history, where the fix is requested. It is worked out on each request (no stored
 read state) and refreshes every 30 s; clicking an item opens its tab.
@@ -406,26 +491,99 @@ withdrawn. Directors see everyone's requests and managers their reportees', read
 asked, who approved and when, and when it was received — on their dashboard's
 Inventory tab. In-charges get pending requests in the bell in every role and
 work from an **in-charge desk** on the Inventory tab: requests to approve,
-**Items & stock** (add an item, edit its name / description, set the stock
+**Items & stock** (add an item, edit its name / description / brand / category /
+SKU, set the stock
 after a recount or restock, retire it so nobody can ask for it; items are never
 deleted) and every request. Requests are never deleted. Two approvals of the
 same item run one at a time (the item row is locked), so stock can't go below
-zero.
+zero. A received item can be handed back once (**Return** under "Items
+received"); another in-charge inspects it: good puts the units back in stock,
+damaged writes them off. Each request's `returnState` is `null` (not handed
+back), `pending` (being inspected), `good` or `damaged`.
 
 | Method | Path | Who | Body / result |
 | ------ | ---- | --- | ------------- |
 | GET  | `/api/inventory/my` | signed in | `{incharge, items (available), requests (own)}` |
-| POST | `/api/inventory/requests` | signed in | `{itemId, quantity, reason?}` |
+| POST | `/api/inventory/requests` | signed in | `{itemId, quantity, reason?, priority?}` — priority `low` / `medium` / `high` / `critical`; lists show the highest first |
 | POST | `/api/inventory/requests/{id}/cancel` | requester | while pending |
 | POST | `/api/inventory/requests/{id}/received` | requester | confirms delivery of an approved request |
 | POST | `/api/inventory/requests/{id}/approve`, `/reject` | in-charge (never own) | `{note}`: optional to approve, required to reject; approve takes the stock |
 | GET  | `/api/inventory/desk` | in-charge | `{items (retired too, with pending units), requests (everyone's)}` |
-| POST | `/api/inventory/items` | in-charge | `{name, description?, stock}` — names are unique, ignoring case |
-| PUT  | `/api/inventory/items/{id}` | in-charge | `{name, description?, stock, active}` |
+| POST | `/api/inventory/items` | in-charge | `{name, description?, stock, brand?, category?, sku?}` — names are unique, ignoring case; brand / category / SKU up to 60 characters |
+| PUT  | `/api/inventory/items/{id}` | in-charge | `{name, description?, stock, active, brand?, category?, sku?}` (send all fields: a missing one is cleared) |
 | GET  | `/api/inventory/history` | director (all), manager (reportees) | `{requests}`, read only |
 | GET  | `/api/inventory/incharges` | director | `{incharges}` |
 | POST | `/api/inventory/incharges` | director | `{accountId}` (an active account) |
 | DELETE | `/api/inventory/incharges/{accountId}` | director | removes them from the list |
+| POST | `/api/inventory/returns` | requester | `{requestId, reason?}`: hand back a delivered item, once per request (400 when already handed back) |
+| GET  | `/api/inventory/returns` | in-charge | `{returns}`: all returns, newest first (`status: pending` = waiting for inspection) |
+| POST | `/api/inventory/returns/{id}/inspect` | in-charge (never own) | `{condition: good \| damaged, note?}`: good puts the stock back, damaged writes it off |
+
+**Expenses:** anyone signed in claims money back on the **Expenses** tab: type,
+remark (project / tag), amount, the **receiver** (the person to be paid, you by
+default; any active person) and an optional receipt (photo, PDF..., up to 5 MB,
+stored in the database). The claimant's reporting manager or a director approves
+or rejects it (nobody decides their own claim); an **accountant** then pays it
+or declines it with a reason, and the receiver confirms they received it (or
+not), which completes it. Accountants work like the inventory in-charges: a list
+a director keeps (**Expenses → Accountants**), not a role, and an accountant
+never pays a claim that is theirs or pays them (another accountant does).
+`pending → accounts_review → receiver_pending → completed`; a manager's or an
+accountant's decline ends it as `cancelled`. Each dashboard's Expenses tab shows
+its part of that flow: on My dashboard your own claims, the ones paid to you and
+"Did you receive the money?" to confirm; on the manager / director dashboard an
+"Awaiting your decision" queue (Approve / Decline, with the bill) above the
+team's (director: everyone's) claims, with the number waiting on the tab. An
+accountant also gets "Accountant · approved claims to pay" (Paid / Decline) on
+whichever dashboard they open. The bell announces each step: a new claim to its
+approvers, the decision to the claimant, a claim to pay to the accountants, the
+payment to the receiver and an accountant's decline to the claimant. A claim and
+its receipt can be opened only by the claimant, the receiver, a director, the
+accountants and the claimant's managers.
+
+| Method | Path | Who | Body / result |
+| ------ | ---- | --- | ------------- |
+| GET  | `/api/expenses?as=employee\|manager\|director` | signed in (a role you hold) | `{expenses, accountant}` (`accountant`: you are on the list) for that dashboard: own + paid to you (employee); reportees' (manager); all (director). Without `as`: own; own + reportees' (manager); all (director) |
+| GET  | `/api/expenses/receive-queue` | signed in | claims waiting on you as receiver |
+| GET  | `/api/expenses/accounts` | accountant | `{expenses}`: approved claims waiting to be paid |
+| GET  | `/api/expenses/{id}` | see above | `{expense, attachments}` |
+| GET  | `/api/expenses/{id}/attachment/{attachmentId}` | see above | the receipt file |
+| POST | `/api/expenses` | signed in | multipart form: `type, remark?, amount, receiverId, attachment?` → `{id}` |
+| POST | `/api/expenses/{id}/approve`, `/reject` | claimant's manager or a director (never own) | `{note?}` while pending |
+| POST | `/api/expenses/{id}/mark-paid` | accountant (never a claim that is theirs or pays them) | `{status: paid \| unpaid, note?}`; paid → the receiver confirms next, unpaid declines it (the note says why) |
+| POST | `/api/expenses/{id}/confirm-receipt` | the receiver | `{status: received \| not_received}` |
+| GET  | `/api/expenses/accountants` | director | `{accountants: [{id, name, email, status, addedBy, addedAt}]}` |
+| POST | `/api/expenses/accountants` | director | `{accountId}` (an active account) |
+| DELETE | `/api/expenses/accountants/{accountId}` | director | removes them from the list |
+
+**Mailbox:** everyone has a **Mailbox** tab (the same one on every dashboard)
+to message anyone active in the company. Recipients are picked **by name**
+(type a few letters, click the person or press Enter); nobody types an email
+address. Each person goes in **To**, **Cc** (a copy; everyone on the message
+sees who got it) or **Bcc** (a hidden copy). At least one person in To, at most
+100 people in all, not yourself; someone picked twice is kept in the first field
+(To before Cc before Bcc). Subject up to 200 characters, message up to 10,000.
+
+A message is seen only by its sender and its recipients. To and Cc show to all
+of them; **Bcc shows only to the sender**, and each Bcc recipient sees just
+themselves there ("You got this as Bcc"). **Reply** answers the sender,
+**Reply all** the sender plus To and Cc (never Bcc; a Bcc recipient is warned
+that replying to all shows the others they got it). A reply joins the
+conversation of the message it answers (subject "Re: …" unless you write one),
+and each person sees only the messages of a conversation they sent or received,
+so someone Bcc'd on the first message doesn't see replies they weren't on.
+Inbox and Sent list conversations, newest first. Opening one marks what you
+received in it as read; the unread count shows on the tab and in the bell.
+Messages are never edited or deleted. The old Issues tab is gone; its tables
+(`issues`, `issue_comments`, empty) are left in the database, unused.
+
+| Method | Path | Who | Body / result |
+| ------ | ---- | --- | ------------- |
+| GET  | `/api/mail?box=inbox\|sent` | signed in | `{messages, unread}`: what you received (inbox, the default) or sent, newest first (500 at most), each `{id, threadId, senderId, senderName, subject, body (first 200 characters), sentAt, kind, unread, to, cc, bcc}`; `kind` = how it reached you (`to` / `cc` / `bcc`, null when you sent it); `to` / `cc` / `bcc` are `[{id, name}]`, and `bcc` lists everyone only for the sender, else just you if you were Bcc'd |
+| GET  | `/api/mail/unread` | signed in | `{unread}` |
+| GET  | `/api/mail/{id}` | sender or a recipient of a message in it | the conversation of message `id`: `{id, subject, messages}`, oldest first, only the ones you sent or received, bodies in full; 403 when you're on none of them |
+| POST | `/api/mail` | signed in | `{to, cc?, bcc?: [account ids], subject, body, replyTo?}` → `{id, threadId}`. With `replyTo` (a message you sent or received) it joins that conversation and a blank subject becomes "Re: …". 400 for no one in To, yourself, someone not active, a missing subject or message |
+| POST | `/api/mail/{id}/read` | signed in | marks what you received in the conversation of message `id` as read → `{read}` (how many were unread) |
 
 **Missed punches:** a past day with an odd number of device punches (checked in
 but never out, or out without an in) counts as incomplete. For the last 31 days
@@ -475,9 +633,13 @@ can start first. If you change one, change the other repo too.
 | `leave_requests`, `leave_quotas`, `leave_person_quotas` | dashboard | dashboard |
 | `mbo_threads`, `mbo_entries` | dashboard | dashboard |
 | `punch_fixes` — approved missed-punch fixes (never written to `punches`) | dashboard | dashboard |
-| `payroll_salaries`, `payroll_recommendations`, `payroll_holidays`, `payroll_runs`, `payroll_lines`, `payroll_run_events` (reads `punches`, `leave_requests`, `punch_fixes`, `overtime_claims`) | dashboard | dashboard |
+| `on_duty_requests` — field work outside the office (never written to `punches`) | dashboard | dashboard |
+| `payroll_salaries`, `payroll_recommendations`, `payroll_holidays`, `payroll_runs`, `payroll_lines`, `payroll_run_events` (reads `punches`, `leave_requests`, `punch_fixes`, `on_duty_requests`, `overtime_claims`) | dashboard | dashboard |
 | `overtime_claims` — overtime claims and approvals (reads `punches`, `punch_fixes`) | dashboard | dashboard |
-| `inventory_incharges`, `inventory_items`, `inventory_requests` — items, stock and item requests | dashboard | dashboard |
+| `inventory_incharges`, `inventory_items`, `inventory_requests`, `inventory_returns` — items, stock, item requests and returns | dashboard | dashboard |
+| `expense_accountants`, `expense_requests`, `expense_attachments` — expense claims, receipts and who pays them | dashboard | dashboard |
+| `mail_messages`, `mail_recipients` — the mailbox: messages and who got each one (To / Cc / Bcc, read time) | dashboard | dashboard |
+| `issues`, `issue_comments` — the old Issues tab (replaced by the mailbox; left in place, unused) | — | — |
 
 ## Local dev with production data
 

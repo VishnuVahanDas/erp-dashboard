@@ -135,7 +135,146 @@ class PayrollRulesTest {
         assertEquals("sunday", type(c, 8));
     }
 
+    // ------------------------------------------------------------- widening a span
+
+    @Test
+    void anInAndOutFromOutsideTheDeviceFillsAnEmptyDay() {
+        LocalDateTime[] s = PayrollRules.widen(null, span(3, "09:00", "18:00")[0], span(3, "09:00", "18:00")[1]);
+        assertEquals("09:00-18:00", hm(s));
+    }
+
+    @Test
+    void wideningKeepsTheEarliestInAndTheLatestOut() {
+        // office from 09:15, then on field at a site 13:00-18:00: the day runs 09:15-18:00
+        LocalDateTime[] office = span(3, "09:15", "09:15"), site = span(3, "13:00", "18:00");
+        assertEquals("09:15-18:00", hm(PayrollRules.widen(office, site[0], site[1])));
+        // a fix inside the device span changes nothing
+        LocalDateTime[] inside = span(3, "10:00", "12:00");
+        assertEquals("09:00-17:35", hm(PayrollRules.widen(span(3, "09:00", "17:35"), inside[0], inside[1])));
+    }
+
+    @Test
+    void aDayWidenedByOnDutyCountsAsAFullDay() {
+        // 3 Nov: one device punch at 09:15, on field 13:00-18:00 - no cut that day
+        Map<LocalDate, LocalDateTime[]> spans = fullSpans(NOV.atDay(1));
+        LocalDateTime[] site = span(3, "13:00", "18:00");
+        spans.put(day(3), PayrollRules.widen(span(3, "09:15", "09:15"), site[0], site[1]));
+        PayrollRules.Computed c = PayrollRules.compute(NOV, GROSS, LocalDate.of(2026, 10, 1), NOV.atEndOfMonth(),
+                Map.of(), Map.of(), spans, Map.of(day(3), "on field at Site A 13:00-18:00"), Map.of(), 0);
+        assertEquals(0, dayOf(c, 3).missedMin());
+        assertEquals("work", type(c, 3));
+        assertEquals(GROSS, c.net(), 1e-9);
+    }
+
+    @Test
+    void onFieldWorkOnADayOffIsOvertimeFromTheFirstHour() {
+        // Sun 8 Nov on field 09:00-18:00 (9 h): a full overtime day; Sun 15 Nov 09:00-13:30 (4:30 h): half a day
+        Map<LocalDate, LocalDateTime[]> spans = fullSpans(NOV.atDay(1));
+        spans.put(day(8), span(8, "09:00", "18:00"));
+        spans.put(day(15), span(15, "09:00", "13:30"));
+        Map<LocalDate, PayrollRules.Overtime> overtime = new HashMap<>();
+        PayrollRules.addDayOffWork(overtime, spans, Map.of(),
+                Map.of(day(8), "on field at Site A", day(15), "on field at Site B"), NOV.atEndOfMonth());
+        assertEquals(1, overtime.get(day(8)).days(), 1e-9);
+        assertEquals(540, overtime.get(day(8)).otMin());
+        assertEquals("on field at Site A: day off, overtime 1 day", overtime.get(day(8)).note());
+        assertEquals(0.5, overtime.get(day(15)).days(), 1e-9);
+        assertEquals(2, overtime.size()); // the full Mon-Sat days are working days: no overtime without a claim
+        PayrollRules.Computed c = PayrollRules.compute(NOV, GROSS, LocalDate.of(2026, 10, 1), NOV.atEndOfMonth(),
+                Map.of(), Map.of(), spans, Map.of(), overtime, 0);
+        assertEquals("sunday", type(c, 8));
+        assertEquals(1, dayOf(c, 8).otDays(), 1e-9);
+        assertEquals(GROSS + 1500, c.net(), 1e-9); // 1.5 overtime days at the 1000 day rate
+    }
+
+    @Test
+    void punchesOnASundayOrHolidayAreOvertimeWithoutAClaim() {
+        // office punches, no request: Sun 22 Nov 10:00-13:00 (3 h) = half a day, holiday Wed 25 Nov 09:00-17:00
+        // (8 h) = a full day; a 12 h Monday is a working day and still needs a claim
+        Map<LocalDate, LocalDateTime[]> spans = new HashMap<>(Map.of(day(22), span(22, "10:00", "13:00"),
+                day(25), span(25, "09:00", "17:00"), day(23), span(23, "08:00", "20:00")));
+        Map<LocalDate, String> holidays = Map.of(day(25), "Company day");
+        Map<LocalDate, PayrollRules.Overtime> overtime = new HashMap<>();
+        PayrollRules.addDayOffWork(overtime, spans, holidays, Map.of(), NOV.atEndOfMonth());
+        assertEquals(0.5, overtime.get(day(22)).days(), 1e-9);
+        assertEquals("worked 10:00-13:00: day off, overtime 0.5 day", overtime.get(day(22)).note());
+        assertEquals(1, overtime.get(day(25)).days(), 1e-9);
+        assertEquals(null, overtime.get(day(23)));
+        PayrollRules.Computed c = PayrollRules.compute(NOV, GROSS, LocalDate.of(2026, 10, 1), NOV.atEndOfMonth(),
+                holidays, Map.of(), spans, Map.of(), overtime, 0);
+        assertEquals("holiday", type(c, 25));
+        assertEquals(1, dayOf(c, 25).otDays(), 1e-9);
+    }
+
+    @Test
+    void dayOffWorkReplacesASmallerClaimAndIsNeverAddedToOne() {
+        // 10:30 h on Sun 8 Nov: a claim past 9 h pays 0.25, the day off pays 1 - only the 1 is paid
+        Map<LocalDate, LocalDateTime[]> spans = new HashMap<>(Map.of(day(8), span(8, "08:00", "18:30")));
+        Map<LocalDate, PayrollRules.Overtime> overtime = new HashMap<>(Map.of(day(8), new PayrollRules.Overtime(90, 0.25, "claim")));
+        PayrollRules.addDayOffWork(overtime, spans, Map.of(), Map.of(), NOV.atEndOfMonth());
+        assertEquals(1, overtime.get(day(8)).days(), 1e-9);
+        // a claim that already pays more stays as it is: 4:30 h would be half a day
+        spans.put(day(15), span(15, "09:00", "13:30"));
+        overtime.put(day(15), new PayrollRules.Overtime(600, 0.75, "granted"));
+        PayrollRules.addDayOffWork(overtime, spans, Map.of(), Map.of(), NOV.atEndOfMonth());
+        assertEquals("granted", overtime.get(day(15)).note());
+    }
+
+    @Test
+    void dayOffWorkIsPaidOnceTheDayIsCountedAndFromAWholeHour() {
+        // Sun 29 Nov is after countUntil (20 Nov): not paid yet; Sun 15 Nov 09:00-09:45 is under an hour,
+        // and Sun 8 Nov has a single punch (no span)
+        Map<LocalDate, LocalDateTime[]> spans = new HashMap<>(Map.of(day(29), span(29, "09:00", "18:00"),
+                day(15), span(15, "09:00", "09:45"), day(8), span(8, "10:00", "10:00")));
+        Map<LocalDate, PayrollRules.Overtime> overtime = new HashMap<>();
+        PayrollRules.addDayOffWork(overtime, spans, Map.of(), Map.of(), day(20));
+        assertEquals(Map.of(), overtime);
+    }
+
+    @Test
+    void netWithoutBonusOrDeductionsIsGrossLessCutPlusOvertime() {
+        assertEquals(30_750, PayrollRules.net(GROSS, 250, 1_000, 0, 0, 0), 1e-9);
+    }
+
+    @Test
+    void bonusIsAddedAndPfAndMiscAreTakenOff() {
+        // 30,000 - 250 cut - 1,800 PF - 200 misc = 27,750; + 1,000 overtime + 5,000 bonus
+        assertEquals(33_750, PayrollRules.net(GROSS, 250, 1_000, 5_000, 1_800, 200), 1e-9);
+    }
+
+    @Test
+    void deductionsNeverTakeNetBelowOvertimeAndBonus() {
+        // cut + PF + misc exceed gross: the pay part stops at 0, overtime and bonus are still paid
+        assertEquals(1_500, PayrollRules.net(GROSS, 29_000, 1_000, 500, 1_500, 200), 1e-9);
+    }
+
+    // ----------------------------------------------------------------- CTC
+
+    @Test
+    void employerEpfIs12PercentOfBasicUpToTheWageCeiling() {
+        assertEquals(1_200, PayrollRules.employerPf(10_000), 1e-9);
+        assertEquals(1_800, PayrollRules.employerPf(15_000), 1e-9);
+        assertEquals(1_800, PayrollRules.employerPf(18_000), 1e-9); // basic above 15,000: capped
+    }
+
+    @Test
+    void gratuityIs481PercentOfBasic() {
+        assertEquals(865.80, PayrollRules.gratuity(18_000), 1e-9);
+        assertEquals(0, PayrollRules.gratuity(0), 1e-9);
+    }
+
+    @Test
+    void ctcIsAYearOfGrossAndEmployerContributionsPlusVariablePay() {
+        // 30,000 gross + 1,800 EPF + 865.80 gratuity = 32,665.80 a month, x 12 = 3,91,989.60; + 50,000 variable a year
+        assertEquals(441_989.60, PayrollRules.annualCtc(GROSS, 1_800, 865.80, 50_000), 1e-6);
+        assertEquals(360_000, PayrollRules.annualCtc(GROSS, 0, 0, 0), 1e-9);
+    }
+
     // ------------------------------------------------------------------ helpers
+
+    private static String hm(LocalDateTime[] s) {
+        return s[0].toLocalTime() + "-" + s[1].toLocalTime();
+    }
 
     private static LocalDate day(int d) { return NOV.atDay(d); }
 
