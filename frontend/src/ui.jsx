@@ -65,11 +65,20 @@ export function Avatar({ label, accountId = null }) {
 
   useEffect(() => {
     if (!accountId) return;
-    fetch(`/api/photos/${accountId}`)
+    // Photos need a session (GET /api/photos is signed-in only); the token is the one App.jsx keeps.
+    let token = null;
+    try { token = localStorage.getItem('attendance_token'); } catch { /* storage unavailable */ }
+    if (!token) return;
+    let url = null, live = true;
+    fetch(`/api/photos/${accountId}`, { headers: { Authorization: `Bearer ${token}` } })
       .then(r => r.ok ? r.blob() : null)
-      .then(blob => blob ? URL.createObjectURL(blob) : null)
-      .then(url => setPhotoUrl(url))
-      .catch(() => setPhotoUrl(null)); // 404 or network error: no photo, that's ok
+      .then(blob => {
+        if (!blob || !live) return;
+        url = URL.createObjectURL(blob);
+        setPhotoUrl(url);
+      })
+      .catch(() => {}); // 404 or network error: no photo, that's ok
+    return () => { live = false; if (url) URL.revokeObjectURL(url); setPhotoUrl(null); };
   }, [accountId]);
 
   if (photoUrl) {

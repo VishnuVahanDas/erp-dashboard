@@ -33,7 +33,7 @@ web-dashboard/
 │       ├── inventory/Inventory{Controller,Service,Repository}.java  items, stock, item requests, returns, in-charges
 │       ├── expense/Expense{Controller,Service,Repository}.java  expense claims, receipts, accountants, receiver
 │       ├── mail/Mail{Controller,Service,Repository}.java  the mailbox: messages by name, To / Cc / Bcc
-│       └── photo/Photo{Controller,Service,Repository}.java  employee profile photos (100 KB max per person)
+│       └── photo/Photo{Controller,Service,Repository}.java  employee profile photos (150 KB max per person, signed-in only)
 ├── tools/parity/        API snapshot + diff (see Testing)
 └── frontend/            React 19 + Vite 6 (Node 22, see .nvmrc)
 ```
@@ -176,13 +176,13 @@ Employees can upload a profile photo (optional) on **My dashboard**. The photo
 replaces initials everywhere it appears (org chart, People, leave and expense
 queues, etc). Any signed-in user can view a colleague's photo. Upload is **150 KB
 max** per person; directors can remove any photo; employees can remove their own.
-Photos are stored in the database and cached by the browser for 24 hours.
+Photos are stored in the database and cached by the browser (privately, never by shared caches) for 24 hours. Without a session `GET /api/photos/{accountId}` is refused (403).
 
 | Method | Path | Who | Body / result |
 | ------ | ---- | --- | ------------- |
 | POST | `/api/auth/login` | anyone | `{email, password}` → account + `roles` + `token` |
 | POST | `/api/auth/password` | signed in | `{current, next}` |
-| GET  | `/api/photos/{accountId}` | signed in | binary image data (or 404 if no photo); jpeg, cached 24 h |
+| GET  | `/api/photos/{accountId}` | signed in | binary image data (or 404 if no photo); jpeg, cached privately 24 h |
 | POST | `/api/photos` | signed in | multipart: `photo` field, under 150 KB; uploads for the current user |
 | DELETE | `/api/photos/{accountId}` | account owner, director | remove a photo |
 | GET  | `/api/attendance/my` | employee | own punches, plus approved fixes and on-duty days (past days; `verifyLabel` "On field · place") as entries with `addedBy` (the approver) |

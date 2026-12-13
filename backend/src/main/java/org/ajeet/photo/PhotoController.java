@@ -24,11 +24,12 @@ class PhotoController {
     // ----------------------------------------------------------------- reads
 
     /**
-     * GET /api/photos/{accountId}: retrieve a photo by account ID.
-     * Returns the binary image data with appropriate content type.
+     * GET /api/photos/{accountId}: retrieve a photo by account ID, for anyone signed in.
+     * Returns the binary image data with appropriate content type. Cached privately: the
+     * browser keeps it, shared caches must not (the photo is not public).
      */
     @GetMapping("/{id:\\d+}")
-    ResponseEntity<byte[]> getPhoto(@PathVariable String id) {
+    ResponseEntity<byte[]> getPhoto(@CurrentAccount AuthService.Account me, @PathVariable String id) {
         long accountId = Long.parseLong(id);
         var photo = service.getPhoto(accountId);
         if (photo.isEmpty()) {
@@ -36,7 +37,7 @@ class PhotoController {
         }
         return ResponseEntity.ok()
                 .contentType(MediaType.IMAGE_JPEG)
-                .header(HttpHeaders.CACHE_CONTROL, "public, max-age=86400")
+                .header(HttpHeaders.CACHE_CONTROL, "private, max-age=86400")
                 .body(photo.get());
     }
 
