@@ -1,6 +1,6 @@
 /* Notifications bell — everything waiting on you in the role you're viewing as. */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon, call } from './ui.jsx';
 
 const ago = (ms) => {
@@ -36,6 +36,23 @@ export function NotificationBell({ me, role, onGo }) {
     window.addEventListener('keydown', esc);
     return () => { document.removeEventListener('mousedown', close); window.removeEventListener('keydown', esc); };
   }, [open]);
+  // The panel hangs from the bell's right edge, but on phones the bell sits at the left of the header, so
+  // that would put most of the panel off-screen: slide it to stay 16px inside the window on both sides.
+  const [shift, setShift] = useState(null);
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    const place = () => {
+      if (!box.current) return;
+      const vw = document.documentElement.clientWidth;
+      const bell = box.current.getBoundingClientRect();
+      const width = Math.min(380, vw - 32);
+      const left = Math.max(16, Math.min(bell.right - width, vw - 16 - width));
+      setShift(left - bell.left);
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [open]);
 
   return (
     <div className="bell" ref={box}>
@@ -45,7 +62,8 @@ export function NotificationBell({ me, role, onGo }) {
         {data.count > 0 && <em className="bell-count">{data.count > 99 ? '99+' : data.count}</em>}
       </button>
       {open && (
-        <div className="bell-panel" role="dialog" aria-label="Notifications">
+        <div className="bell-panel" role="dialog" aria-label="Notifications"
+             style={shift == null ? undefined : { left: `${shift}px`, right: 'auto' }}>
           <div className="bell-head"><b>Waiting on you</b><span className="muted">{data.count || 'nothing'}</span></div>
           {!data.items.length ? <p className="dim bell-empty">You're all caught up.</p> : (
             <ul>

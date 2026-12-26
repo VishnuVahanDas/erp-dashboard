@@ -1017,7 +1017,9 @@ button.link.who:hover > span { color: var(--cyan); }
   .auth { grid-template-columns: 1fr; }
   .auth-hero { display: none; }
   .auth-mobile-brand { display: flex; }
-  .shell { grid-template-columns: 1fr; }
+  /* minmax(0, ...) and min-width: 0 so the scrolling icon row can't stretch the page past the screen */
+  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .sidebar > * { min-width: 0; }
   .sidebar {
     position: sticky; height: auto; z-index: 20; flex-direction: row; align-items: center; gap: 8px;
     padding: 10px 16px; border-right: none; border-bottom: 1px solid var(--line);
