@@ -16,6 +16,7 @@ import { OrgChart } from './orgchart.jsx';
 import { ExpensesTab } from './expenses.jsx';
 import { Mailbox } from './mailbox.jsx';
 import { PhotoUpload, ProfileMenu } from './profile.jsx';
+import { InstallButton } from './install.jsx';
 
 const TOKEN_KEY = 'attendance_token';
 const roleKey = (id) => `vyom_role_${id}`;
@@ -98,6 +99,7 @@ function Shell({ me, ctx, nav, tab, setTab, title, subtitle, actions, children }
               <span>{ROLE_META[ctx.role].label}{me.enrollNumber ? ` · #${me.enrollNumber}` : ''}</span>
             </div>
           </div>
+          <InstallButton />
           <ThemeToggle />
           <button className="icon-btn neutral" title="Change password" onClick={ctx.openPassword}><Icon name="key" /></button>
           <button className="icon-btn" title="Sign out" onClick={ctx.logout}><Icon name="logout" /></button>
@@ -217,6 +219,7 @@ function AuthScreen({ onLogin }) {
           </button>
           {error && <div className="inline err">{error}</div>}
           <p className="auth-hint">No account yet? Ask a director or your manager to add you.</p>
+          <InstallButton variant="button" />
         </form>
         <p className="auth-foot">© {new Date().getFullYear()} Vyom Drones Pvt Ltd</p>
       </section>

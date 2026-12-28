@@ -522,6 +522,7 @@ tbody tr:last-child td { border-bottom: none; }
 .auth-panel { position: relative; }
 .theme-corner { position: absolute; top: 20px; right: 20px; }
 .auth-hint { font-size: 13px; color: var(--dim); text-align: center; margin: 0; }
+.install-steps { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 8px; line-height: 1.5; }
 
 .role-switch {
   display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px;

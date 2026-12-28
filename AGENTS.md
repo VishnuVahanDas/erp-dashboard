@@ -102,6 +102,12 @@ frontend/  React 19 + Vite 6, plain JSX, no router or state library
   src/mailbox.jsx   Mailbox tab (same on every dashboard): Inbox / Sent as conversations, compose with
                  by-name pickers for To / Cc / Bcc (PeoplePicker over usePeople), Reply / Reply all
   src/notify.jsx   notifications bell (GET /api/notifications)
+  src/install.jsx  "Install app" button (login page + sidebar): the browser's install prompt on Android /
+                 desktop, Share -> Add to Home Screen steps on iPhone; hidden when running installed
+  public/manifest.webmanifest, public/icons/  the installable app (PWA): name, colours, icons
+                 (icon.svg / icon-maskable.svg are the sources of the PNGs)
+  public/sw.js   service worker: caches only index.html and /assets/, never /api (personal data);
+                 registered in main.jsx in production builds only
   src/calendar.jsx  My calendar on the employee's My dashboard: holidays, leave and attendance per day;
                  its day rules copy PayrollRules (SHIFT_MIN, HALF_DAY_REQUIRED_MIN, GRACE_MIN), so change both together
   src/ui.jsx     shared components (Modal, Stat, Icon...) and date/time helpers
