@@ -255,7 +255,14 @@ button, input, select { font: inherit; color: inherit; }
 .brand { display: flex; align-items: center; gap: 12px; padding: 0 8px 28px; }
 .brand b { display: block; letter-spacing: 0.3em; font-size: 16px; }
 .brand span { font-size: 11px; color: var(--muted); font-family: var(--mono); letter-spacing: 0.1em; }
-.side-nav { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+/* On a short screen only the menu scrolls; brand, role switch and side-foot stay put. min-height: 0 lets it
+   shrink below its content; the -16px margin + 16px padding keep the active bar (left: -16px) inside it. */
+.side-nav {
+  display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0;
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  margin: 0 -16px; padding: 0 16px 8px;
+}
+.side-nav > * { flex-shrink: 0; }
 .nav-label { font-family: var(--mono); font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); padding: 0 12px 8px; }
 .nav-item {
   position: relative; display: flex; align-items: center; gap: 12px; padding: 11px 12px;
@@ -275,6 +282,7 @@ button, input, select { font: inherit; color: inherit; }
 }
 .side-foot { display: flex; align-items: center; gap: 10px; padding: 14px 8px 0; border-top: 1px solid var(--line); }
 .me-chip { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+.me-chip > div { min-width: 0; } /* lets a long name end in "…" instead of running under the buttons */
 .me-chip b { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .me-chip span { font-size: 11px; color: var(--muted); text-transform: capitalize; }
 
@@ -1027,7 +1035,7 @@ button.link.who:hover > span { color: var(--cyan); }
   }
   .brand { padding: 0; }
   .brand > div, .nav-label, .me-chip { display: none; }
-  .side-nav { flex-direction: row; overflow-x: auto; gap: 2px; }
+  .side-nav { flex-direction: row; overflow-x: auto; overflow-y: hidden; gap: 2px; margin: 0; padding: 0; }
   .nav-item { padding: 9px 10px; white-space: nowrap; }
   .nav-item span { display: none; }
   .nav-item.active::before { display: none; }
