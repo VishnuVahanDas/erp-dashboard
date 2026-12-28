@@ -103,7 +103,8 @@ frontend/  React 19 + Vite 6, plain JSX, no router or state library
                  by-name pickers for To / Cc / Bcc (PeoplePicker over usePeople), Reply / Reply all
   src/notify.jsx   notifications bell (GET /api/notifications)
   src/install.jsx  "Install app" button (login page + sidebar): the browser's install prompt on Android /
-                 desktop, Share -> Add to Home Screen steps on iPhone; hidden when running installed
+                 desktop, Share -> Add to Home Screen steps on iPhone, File -> Add to Dock on Mac Safari 17+;
+                 hidden when running installed
   public/manifest.webmanifest, public/icons/  the installable app (PWA): name, colours, icons
                  (icon.svg / icon-maskable.svg are the sources of the PNGs)
   public/sw.js   service worker: caches only index.html and /assets/, never /api (personal data);
