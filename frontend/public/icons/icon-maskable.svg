@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Maskable app icon: same mark, smaller, so it stays inside the 80% safe circle Android crops to. -->
+  <rect width="512" height="512" fill="#060b18"/>
+  <g transform="translate(256 256) scale(5.2) translate(-32 -32)">
+    <path d="M14 14 L50 50 M50 14 L14 50" stroke="#34507a" stroke-width="3" stroke-linecap="round"/>
+    <g fill="rgba(46,230,214,0.12)" stroke="#2ee6d6" stroke-width="1.5">
+      <circle cx="14" cy="14" r="9"/><circle cx="50" cy="14" r="9"/><circle cx="14" cy="50" r="9"/><circle cx="50" cy="50" r="9"/>
+    </g>
+    <g fill="#2ee6d6">
+      <rect x="6" y="12.8" width="16" height="2.4" rx="1.2"/><rect x="42" y="12.8" width="16" height="2.4" rx="1.2"/>
+      <rect x="6" y="48.8" width="16" height="2.4" rx="1.2"/><rect x="42" y="48.8" width="16" height="2.4" rx="1.2"/>
+    </g>
+    <rect x="24" y="24" width="16" height="16" rx="5" fill="#101b36" stroke="#ff9f43" stroke-width="2"/>
+    <circle cx="32" cy="32" r="3" fill="#ff9f43"/>
+  </g>
+</svg>
