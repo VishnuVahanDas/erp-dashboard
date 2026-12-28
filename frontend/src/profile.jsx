@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Avatar, Icon } from './ui.jsx';
 
 function PhotoUpload({ me, onUpload }) {
@@ -99,6 +99,17 @@ export function ProfileMenu({ me, onPhotoChange, onPassword, onLogout }) {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState(null);
   const fileInputRef = useRef(null);
+  const box = useRef(null);
+
+  // Like the notifications bell: a tap / click anywhere outside the menu, or Escape, closes it.
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
+    const esc = (e) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('pointerdown', close);
+    window.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('pointerdown', close); window.removeEventListener('keydown', esc); };
+  }, [open]);
 
   const handleFileSelect = async (e) => {
     const file = e.target.files?.[0];
@@ -159,7 +170,7 @@ export function ProfileMenu({ me, onPhotoChange, onPassword, onLogout }) {
   };
 
   return (
-    <div className="profile-menu" style={{ position: 'relative' }}>
+    <div className="profile-menu" ref={box} style={{ position: 'relative' }}>
       <button
         className="profile-btn"
         onClick={() => setOpen(!open)}
@@ -196,7 +207,6 @@ export function ProfileMenu({ me, onPhotoChange, onPassword, onLogout }) {
             boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
             zIndex: 100,
           }}
-          onMouseLeave={() => setOpen(false)}
         >
           <div style={{ marginBottom: '12px', textAlign: 'center' }}>
             <Avatar label={me.name || me.email} accountId={me.id} />
