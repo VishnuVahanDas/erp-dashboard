@@ -88,8 +88,13 @@ function PhotoUpload({ me, onUpload }) {
   );
 }
 
-/** Profile menu for top-right corner: shows user photo and upload/remove options. */
-export function ProfileMenu({ me, onPhotoChange }) {
+const menuItem = {
+  display: 'flex', alignItems: 'center', gap: '8px', width: '100%', textAlign: 'left',
+  fontSize: '13px', color: 'var(--text)', background: 'none', border: 'none', cursor: 'pointer', padding: '6px 0',
+};
+
+/** Profile menu for top-right corner: your photo (upload / remove), change password and sign out. */
+export function ProfileMenu({ me, onPhotoChange, onPassword, onLogout }) {
   const [open, setOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState(null);
@@ -158,7 +163,9 @@ export function ProfileMenu({ me, onPhotoChange }) {
       <button
         className="profile-btn"
         onClick={() => setOpen(!open)}
-        title="Your profile photo"
+        title="Your profile"
+        aria-haspopup="menu"
+        aria-expanded={open}
         disabled={uploading}
         style={{
           background: 'none',
@@ -241,6 +248,15 @@ export function ProfileMenu({ me, onPhotoChange }) {
           <small style={{ display: 'block', color: 'var(--muted)', fontSize: '11px', marginTop: '8px' }}>
             JPG or PNG, under 150 KB
           </small>
+
+          <div style={{ marginTop: '12px', borderTop: '1px solid var(--line)', paddingTop: '8px' }}>
+            <button type="button" style={menuItem} onClick={() => { setOpen(false); onPassword?.(); }}>
+              <Icon name="key" size={16} />Change password
+            </button>
+            <button type="button" style={{ ...menuItem, color: 'var(--red)' }} onClick={() => { setOpen(false); onLogout?.(); }}>
+              <Icon name="logout" size={16} />Sign out
+            </button>
+          </div>
         </div>
       )}
     </div>

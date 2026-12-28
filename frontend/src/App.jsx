@@ -101,8 +101,6 @@ function Shell({ me, ctx, nav, tab, setTab, title, subtitle, actions, children }
           </div>
           <InstallButton />
           <ThemeToggle />
-          <button className="icon-btn neutral" title="Change password" onClick={ctx.openPassword}><Icon name="key" /></button>
-          <button className="icon-btn" title="Sign out" onClick={ctx.logout}><Icon name="logout" /></button>
         </div>
       </aside>
 
@@ -117,7 +115,8 @@ function Shell({ me, ctx, nav, tab, setTab, title, subtitle, actions, children }
             <NotificationBell me={me} role={ctx.role}
                               onGo={(t, as) => (as && as !== ctx.role ? ctx.switchRole(as, t) : setTab(t))} />
             <Clock />
-            <ProfileMenu me={me} onPhotoChange={() => window.location.reload()} />
+            <ProfileMenu me={me} onPhotoChange={() => window.location.reload()}
+                         onPassword={ctx.openPassword} onLogout={ctx.logout} />
             {actions}
           </div>
         </header>
