@@ -79,11 +79,12 @@ class NotificationController {
      * Items waiting on this account, newest first. As a director: everything
      * they can decide; as a manager: their reportees'; as an employee: MBOs on
      * their turn plus their own requests (leave, punch fix, on field, overtime)
-     * decided in the last 7 days and items
-     * approved for them to confirm, expenses paid to them and their decided
-     * claims. In every role an accountant gets claims to pay, anyone gets
+     * decided in the last 7 days, expenses paid to them and their decided
+     * claims. In every role anyone gets their own item requests decided (approved
+     * ones until they confirm), an accountant gets claims to pay, anyone gets
      * their newest unread messages, and an inventory in-charge gets pending
-     * item requests in every role. Each item
+     * item requests (once the manager approved, where needed) and low stock in
+     * every role. Each item
      * names the tab the dashboard should open.
      */
     private List<Item> items(AuthService.Account acct, String as) throws IOException {
@@ -119,16 +120,6 @@ class NotificationController {
                             c.day() + " · " + days(c.days()) + " · by " + c.decidedBy()
                                     + (c.decisionNote() == null || c.decisionNote().isBlank() ? "" : " - \"" + c.decisionNote() + "\""),
                             "payslips", c.decidedAt()));
-            for (InventoryService.Request r : inventory.mine(me)) {
-                if (r.status().equals("approved"))
-                    out.add(item("inventory-approved", r.id(), "Item approved - confirm when you receive it",
-                            r.quantity() + " × " + r.item() + " · by " + r.decidedBy(), "inventory", r.decidedAt()));
-                else if (r.status().equals("rejected") && r.decidedAt() != null && r.decidedAt() > weekAgo)
-                    out.add(item("inventory-decided", r.id(), "Item request declined",
-                            r.quantity() + " × " + r.item() + " · by " + r.decidedBy()
-                                    + (r.decisionNote().isBlank() ? "" : " - \"" + r.decisionNote() + "\""),
-                            "inventory", r.decidedAt()));
-            }
             for (ExpenseService.ExpenseRequest r : expenses.forReceiver(me))
                 out.add(item("expense-receive", r.id(), "Expense paid - confirm you received it",
                         rupees(r.amount()) + " · " + r.type() + " · claimed by " + r.name(), "expenses", r.decidedAt()));
@@ -177,10 +168,25 @@ class NotificationController {
                 if (t.status().equals("open") && "manager".equals(t.waitingOn())
                         && (t.managerId() == null || t.managerId() == me))
                     out.add(item("mbo", t.id(), "Objective waiting on you · " + t.employeeName(), t.title(), "mbo", t.updatedAt()));
+            for (InventoryService.Request r : inventory.all())
+                if (r.status().equals("pending") && r.managerState().equals("waiting") && inScope.test(r.accountId()))
+                    out.add(item("inventory-manager", r.id(), "Approve item request · " + r.name(),
+                            r.quantity() + " × " + r.item(), "inventory", r.createdAt()));
             for (ExpenseService.ExpenseRequest r : director ? expenses.all() : expenses.forTeam(me))
                 if (r.status().equals("pending") && inScope.test(r.accountId()))
                     out.add(item("expense", r.id(), "Expense claim · " + r.name(),
                             rupees(r.amount()) + " · " + r.type(), "expenses", r.createdAt()));
+        }
+        // your own item requests, in every role: each dashboard's Inventory tab has them
+        for (InventoryService.Request r : inventory.mine(me)) {
+            if (r.status().equals("approved"))
+                out.add(item("inventory-approved", r.id(), "Item approved - confirm when you receive it",
+                        r.quantity() + " × " + r.item() + " · by " + r.decidedBy(), "inventory", r.decidedAt()));
+            else if (r.status().equals("rejected") && r.decidedAt() != null && r.decidedAt() > weekAgo)
+                out.add(item("inventory-decided", r.id(), "Item request declined",
+                        r.quantity() + " × " + r.item() + " · by " + r.decidedBy()
+                                + (r.decisionNote().isBlank() ? "" : " - \"" + r.decisionNote() + "\""),
+                        "inventory", r.decidedAt()));
         }
         // accountants pay approved claims (never their own), and unread mail reaches its recipient, in every role
         if (expenses.isAccountant(me))
@@ -194,9 +200,14 @@ class NotificationController {
         // an inventory in-charge decides requests from the Inventory tab of every dashboard
         if (inventory.isIncharge(me))
             for (InventoryService.Request r : inventory.all())
-                if (r.status().equals("pending") && r.accountId() != me)
+                if (r.status().equals("pending") && r.accountId() != me && !r.managerState().equals("waiting"))
                     out.add(item("inventory", r.id(), "Item request · " + r.name(),
                             r.quantity() + " × " + r.item(), "inventory", r.createdAt()));
+        if (inventory.isIncharge(me))
+            for (InventoryService.Item i : inventory.lowStock())
+                out.add(item("inventory-low", i.id(), "Low stock · " + i.name(),
+                        i.stock() + " left, minimum " + i.minStock() + (i.warehouse().isEmpty() ? "" : " · " + i.warehouse()),
+                        "inventory", i.updatedAt()));
         // your own incomplete punches, in every role: a manager asks their own reporting manager,
         // so the item opens the employee Punch history where the fix is requested
         for (PunchFixService.MissingDay d : punchFixes.missingDays(me, acct.enrollNumber())) {

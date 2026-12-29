@@ -911,7 +911,7 @@ function OpsView({ me, ctx, scope }) {
     leave: ['Leave requests', isDirector ? 'Everyone · LTS' : 'Your team · LTS'],
     mbo: ['Objectives', isDirector ? 'Everyone · weekly objectives & conversations' : 'Your team · weekly objectives & conversations'],
     payroll: ['Payroll', isDirector ? 'Salaries, holidays & monthly runs' : 'Your team · finalized months'],
-    inventory: ['Inventory', isDirector ? 'Everyone · who asked and received' : 'Your team · who asked and received'],
+    inventory: ['Inventory', isDirector ? 'Ask for items · everyone’s requests' : 'Ask for items · your team’s requests'],
     expenses: ['Expenses', isDirector ? 'Everyone · approve, then an accountant pays' : 'Your team · approve, then an accountant pays'],
     mailbox: ['Mailbox', 'Messages · To, Cc & Bcc by name'],
     org: ['Org chart', 'Who reports to whom'],
