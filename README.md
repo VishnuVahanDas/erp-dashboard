@@ -123,7 +123,7 @@ There is no self sign-up. Accounts are created inside the portal:
 | Director | See everyone's attendance; add anyone as director / manager / employee; edit anyone's details (name, email, employee ID, PAN, designation), roles, reporting lines, device link and status; reset passwords; run device sync. All directors have equal access. Directors report to nobody (no reporting manager). |
 | Manager  | See attendance of the people who report to them; add **employees** only (must name at least one reporting manager); set a reportee's personal leave quota. |
 | Employee | See their own attendance. Every account is an employee, except a director who is only a director (not on the staff): for a director the Employee role can be unticked, which removes their My dashboard and the "No employee ID / No designation" placeholders on the org chart. Removing Director from such a person makes them an employee again. |
-| Inventory in-charge | Not a role but a list a director keeps (**Inventory → Inventory in-charges**); any account can be on it. Keeps the items and stock and approves or declines item requests (never their own). |
+| Inventory in-charge | Not a role but a list a director keeps (**Inventory → Manage in-charges**, at the top of the director's Inventory tab; one or several at once); any account can be on it. Keeps the items and stock and approves or declines item requests (never their own). |
 | Accountant | Not a role but a list a director keeps (**Expenses → Accountants** on the director dashboard); any account can be on it. Pays approved expense claims or declines them with a reason (never a claim that is theirs or pays them) and may open any claim. |
 
 One person can hold several roles; the sidebar switcher changes the dashboard

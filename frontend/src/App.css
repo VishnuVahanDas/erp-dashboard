@@ -1247,6 +1247,12 @@ button.link.who:hover > span { color: var(--cyan); }
 }
 .mail-picker:focus-within { border-color: var(--cyan); box-shadow: 0 0 0 4px var(--cyan-soft); }
 .mail-picker input { flex: 1; min-width: 140px; border: none; background: none; outline: none; padding: 6px 4px; font: inherit; color: inherit; }
+/* incharge-bar: the director's inventory in-charges, top of the Inventory tab */
+.incharge-bar { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.incharge-who { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
+.incharge-who h3 { font-size: 15px; }
+.incharge-names { display: flex; flex-wrap: wrap; gap: 6px; }
+.incharge-pick { margin-top: 10px; width: 100%; }
 .mail-chip {
   display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 3px; border-radius: 9px; font-size: 13px;
   background: var(--cyan-soft); border: 1px solid rgba(var(--cyan-rgb), 0.35);

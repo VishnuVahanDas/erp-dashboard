@@ -965,9 +965,13 @@ export function EmployeeInventory({ me, onChange }) {
   </>);
 }
 
-/** Director: who the inventory in-charges are. */
-function InchargesPanel({ me, people, flash, setError, onChange }) {
+/**
+ * Director: who the inventory in-charges are, at the top of their Inventory tab, and a dialog to add
+ * (one or several at once) or remove them. Requests wait while there is nobody.
+ */
+function InchargesBar({ me, people, flash, setError, onChange }) {
   const [list, setList] = useState(null);
+  const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState([]); // people to add: { id, name }
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
@@ -979,6 +983,7 @@ function InchargesPanel({ me, people, flash, setError, onChange }) {
   const taken = new Set((list || []).map((i) => i.id));
   const options = [...new Map(people.filter((p) => p.status === 'active').map((p) => [p.id, { id: p.id, name: p.name || p.email }])).values()]
     .sort((a, b) => a.name.localeCompare(b.name));
+  const free = options.filter((p) => !taken.has(p.id) && !picked.some((x) => x.id === p.id));
   const add = async () => {
     setBusy(true);
     try {
@@ -993,30 +998,48 @@ function InchargesPanel({ me, people, flash, setError, onChange }) {
     try { await call('DELETE', `/api/inventory/incharges/${i.id}`, null, me.token); flash(`${i.name} is no longer an in-charge`); load(); onChange(); }
     catch (e) { setError(e.message); }
   };
+  const close = () => { setOpen(false); setPicked([]); };
 
-  return (
-    <section className="panel">
-      <div className="panel-head"><h3>Inventory in-charges</h3><span className="muted">they keep the stock and approve requests</span></div>
-      {!list ? <p className="muted">Loading…</p> : (<>
-        {!list.length ? <p className="dim">Nobody yet — requests wait until you name an in-charge.</p> : (
+  return (<>
+    <section className="panel incharge-bar">
+      <div className="incharge-who">
+        <h3>Inventory in-charges</h3>
+        {!list ? <span className="muted">Loading…</span>
+          : !list.length ? <span className="pay-rejected">Nobody yet: requests wait until you name one.</span>
+            : <span className="incharge-names">{list.map((i) => (
+              <span key={i.id} className="mail-chip"><Avatar label={i.name} accountId={i.id} />{i.name}</span>))}</span>}
+      </div>
+      <button className="btn primary small" onClick={() => setOpen(true)}><Icon name="crew" size={15} />Manage in-charges</button>
+    </section>
+    {open && (
+      <Modal title="Inventory in-charges" eyebrow="They keep the stock and approve requests" onClose={close}>
+        {!list?.length ? <p className="dim">Nobody yet: requests wait until you name an in-charge.</p> : (
           <ul className="perf-list">
             {list.map((i) => (
               <li key={i.id}>
-                <span className="who"><Avatar label={i.name} /><span>{i.name}<small>{i.email}{i.status !== 'active' ? ` · ${i.status}` : ''}</small></span></span>
+                <span className="who"><Avatar label={i.name} accountId={i.id} /><span>{i.name}<small>{i.email}{i.status !== 'active' ? ` · ${i.status}` : ''}</small></span></span>
                 <button className="btn ghost small" onClick={() => remove(i)}>Remove</button>
               </li>
             ))}
           </ul>
         )}
-        <PeoplePicker label="Add in-charges" hint="one or more people" value={picked} onChange={setPicked} people={options}
-                      taken={new Set([...taken, ...picked.map((p) => p.id)])} me={{}} />
-        <div className="modal-actions" style={{ marginTop: 12 }}>
-          <button className="btn primary small" disabled={!picked.length || busy} onClick={add}><Icon name="plus" size={15} />
+        <PeoplePicker label="Add in-charges" hint="type a name, or pick below; one or more people" value={picked} onChange={setPicked}
+                      people={options} taken={new Set([...taken, ...picked.map((p) => p.id)])} me={{}} autoFocus />
+        {free.length > 0 && (
+          <select className="incharge-pick" value="" aria-label="Pick a person to add"
+                  onChange={(e) => { const p = free.find((x) => String(x.id) === e.target.value); if (p) setPicked([...picked, p]); }}>
+            <option value="">Pick from everyone ({free.length})…</option>
+            {free.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        )}
+        <div className="modal-actions">
+          <button className="btn ghost" onClick={close}>Done</button>
+          <button className="btn primary" disabled={!picked.length || busy} onClick={add}><Icon name="plus" size={15} />
             {picked.length > 1 ? `Make ${picked.length} people in-charge` : 'Make in-charge'}</button>
         </div>
-      </>)}
-    </section>
-  );
+      </Modal>
+    )}
+  </>);
 }
 
 /** Director (everyone) / manager (reportees) → Inventory: own requests (and the in-charge desk), then the request history, read only. */
@@ -1044,6 +1067,8 @@ export function OpsInventory({ me, isDirector, people }) {
   const toApprove = (history || []).filter((r) => waitsForManager(r) && r.accountId !== me.id);
   return (<>
     <Toasts notice={notice} error={error} onClose={() => setError(null)} />
+    {isDirector && <InchargesBar me={me} people={people} flash={flash} setError={setError}
+                                 onChange={() => { setStaff((n) => n + 1); load(); }} />}
     {toApprove.length > 0 && (
       <section className="panel">
         <div className="panel-head"><h3>Item requests for your approval</h3><span className="muted">{toApprove.length} waiting · then the in-charge decides</span></div>
@@ -1074,8 +1099,6 @@ export function OpsInventory({ me, isDirector, people }) {
         : <RequestTable requests={history} empty={isDirector ? 'Nobody has asked for an item yet.' : 'Your reportees haven’t asked for any items yet.'} />}
     </section>
     <HoldingsPanel holdings={holdings} isDirector={isDirector} />
-    {isDirector && <InchargesPanel me={me} people={people} flash={flash} setError={setError}
-                                   onChange={() => { setStaff((n) => n + 1); load(); }} />}
     {deciding && <DecideDialog me={me} mode={deciding.mode} request={deciding.request} onClose={() => setDeciding(null)}
                                onDone={(m) => { setDeciding(null); flash(m); setStaff((n) => n + 1); load(); }} />}
     {viewing && <HistoryDialog me={me} item={viewing} onClose={() => setViewing(null)} />}

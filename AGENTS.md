@@ -100,7 +100,7 @@ frontend/  React 19 + Vite 6, plain JSX, no router or state library
                  punches (employee); waiting cards + a Punches | On field switch (manager / director)
   src/overtime.jsx  overtime claims (employee, in Payslips) and Payroll → Overtime (approve / decline / grant)
   src/inventory.jsx  Inventory tab: own requests + confirm receipt (all roles; ItemPicker searches the items), in-charge desk (requests,
-                 warehouses, items & stock sheet + history, stock in, move, sales), the manager's approval step, who has what, read-only items / sales (director) and history (director / manager), in-charge list (director)
+                 warehouses, items & stock sheet + history, stock in, move, sales), the manager's approval step, who has what, read-only items / sales (director) and history (director / manager), the in-charge bar at the top with a Manage dialog (director)
   src/orgchart.jsx  Org chart tab (all roles): centred on one person (managers above, peers beside, team
                  below), per-card team toggle, levels over 4 people wrap into a box of rows, search; directors also see the "no reporting manager" list
   src/expenses.jsx  Expenses tab, scope = dashboard: own claims + money to confirm (employee), decision queue +
