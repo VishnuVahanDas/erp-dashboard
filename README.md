@@ -496,10 +496,12 @@ under "approved items to collect" and in the bell, and presses **I've received
 it** once they have it: only they can confirm. A pending request can be
 withdrawn. Directors see everyone's requests and managers their reportees', read only — who
 asked, who approved and when, and when it was received — on their dashboard's
-Inventory tab. In-charges get pending requests in the bell in every role and
+Inventory tab. Managers and directors also ask for items there (and collect, confirm
+and return them) as employees do, with the same bell items. The item is picked from a list
+that narrows while typing, closest names first (then brand, category, SKU, warehouse). In-charges get pending requests in the bell in every role and
 work from an **in-charge desk** on the Inventory tab: requests to approve,
-**Items & stock** (add an item, edit its name / description / brand / category /
-SKU, set the stock
+**Items & stock** (search, filter by warehouse, add an item, edit its
+warehouse / name / description / brand / category / SKU, set the stock
 after a recount or restock, retire it so nobody can ask for it; items are never
 deleted) and every request. Requests are never deleted. Two approvals of the
 same item run one at a time (the item row is locked), so stock can't go below
@@ -508,6 +510,48 @@ received"); another in-charge inspects it: good puts the units back in stock,
 damaged writes them off. Each request's `returnState` is `null` (not handed
 back), `pending` (being inspected), `good` or `damaged`.
 
+**Warehouses:** each item is kept in one warehouse (or none: items from before
+warehouses). In-charges add one from the item dialog (**Add warehouse** beside the
+warehouse list); a name is used once per warehouse, so the
+same item can be stocked in two. On the first start without any warehouse, the
+backend creates **IT Park** with the items of the inventory master sheet's
+"IT Park Inventory" tab (`backend/src/main/resources/inventory/it-park.tsv`): the
+stock is the dated physical count where there is one, else the sheet quantity
+(where they differ, the description says so). Office furniture and computers come
+in as not requestable. Changing that file later changes nothing on a database
+that already has a warehouse.
+
+**Items & stock** is one sheet: the total units in stock, the number of item types and
+of items, then a row per item, with a search (name, type, brand, SKU, warehouse;
+closest names first) and type / warehouse filters; its first row totals what is shown.
+Directors get the same sheet and search, read only. A category / type is required on
+every item.
+
+**Stock changes and history:** stock only changes through a movement, kept for good and
+shown per item under **History** (in-charges and directors): received (**Stock in**:
+quantity, supplier, day, invoice), issued, returned, sold, sale cancelled, moved,
+corrected, each with who, when and the stock after it. Changing the count in **Edit**
+is a correction and needs a reason. Items from before the history start with an
+"opening stock" row. **Move to warehouse** moves part of an item's stock; the item is
+added to the other warehouse when it isn't there yet.
+
+**Low stock:** an item with a minimum shows in red and in every in-charge's bell while
+its stock is below it (0 = no alert).
+
+**Manager first:** requests for an item marked "needs a manager's approval first" wait
+(`managerState: waiting`) for one of the requester's managers or a director; only then
+can the in-charge approve (they can decline any time). A director's own requests skip
+this step. The mark counts when the request is made.
+
+**Who has what:** directors (everyone) and managers (their reportees) see the items
+people received and haven't handed back, also for disabled accounts.
+
+**Sales:** when an item is sold without a request, an in-charge records it (**Record a
+sale**, or **Sold** on the item: quantity, customer, day, note such as the invoice
+number), which takes the units from stock at once. Sales are never edited or deleted: a
+wrong one is cancelled with a reason, which puts the units back and keeps the record.
+Directors see the list, read only.
+
 | Method | Path | Who | Body / result |
 | ------ | ---- | --- | ------------- |
 | GET  | `/api/inventory/my` | signed in | `{incharge, items (available), requests (own)}` |
@@ -515,9 +559,18 @@ back), `pending` (being inspected), `good` or `damaged`.
 | POST | `/api/inventory/requests/{id}/cancel` | requester | while pending |
 | POST | `/api/inventory/requests/{id}/received` | requester | confirms delivery of an approved request |
 | POST | `/api/inventory/requests/{id}/approve`, `/reject` | in-charge (never own) | `{note}`: optional to approve, required to reject; approve takes the stock |
-| GET  | `/api/inventory/desk` | in-charge | `{items (retired too, with pending units), requests (everyone's)}` |
-| POST | `/api/inventory/items` | in-charge | `{name, description?, stock, brand?, category?, sku?}` — names are unique, ignoring case; brand / category / SKU up to 60 characters |
-| PUT  | `/api/inventory/items/{id}` | in-charge | `{name, description?, stock, active, brand?, category?, sku?}` (send all fields: a missing one is cleared) |
+| GET  | `/api/inventory/desk` | in-charge | `{warehouses, items (retired too, with pending units), requests (everyone's), sales}` |
+| GET  | `/api/inventory/stock` | director | `{incharge, warehouses, items (retired too), sales}`, read only |
+| POST | `/api/inventory/items/{id}/receive` | in-charge | `{quantity, supplier, day (yyyy-MM-dd), invoice?, note?}` |
+| POST | `/api/inventory/items/{id}/move` | in-charge | `{quantity, warehouseId, note?}` |
+| GET  | `/api/inventory/items/{id}/history` | in-charge, director | `{movements}`, latest first |
+| POST | `/api/inventory/requests/{id}/manager-approve`, `/manager-reject` | requester's manager, director (never own) | `{note}`: required to reject |
+| GET  | `/api/inventory/holdings` | director (all), manager (reportees) | `{holdings}`: received and not handed back |
+| POST | `/api/inventory/sales` | in-charge | `{itemId, quantity, customer, soldOn (yyyy-MM-dd), note?}`: sold without a request; takes the stock |
+| POST | `/api/inventory/sales/{id}/cancel` | in-charge | `{reason}`: puts the units back; the sale stays listed as cancelled |
+| POST | `/api/inventory/warehouses` | in-charge | `{name, location?}` — names are unique, ignoring case, up to 60 characters |
+| POST | `/api/inventory/items` | in-charge | `{name, category, description?, stock, brand?, sku?, warehouseId?, minStock?, needsApproval?}` — names are unique in a warehouse, ignoring case; brand / category / SKU up to 60 characters |
+| PUT  | `/api/inventory/items/{id}` | in-charge | `{name, category, description?, stock?, stockReason?, active, brand?, sku?, warehouseId?, minStock?, needsApproval?}` (send all fields: a missing one is cleared, but a missing stock stays; a different stock needs `stockReason`) |
 | GET  | `/api/inventory/history` | director (all), manager (reportees) | `{requests}`, read only |
 | GET  | `/api/inventory/incharges` | director | `{incharges}` |
 | POST | `/api/inventory/incharges` | director | `{accountId}` (an active account) |
@@ -643,7 +696,7 @@ can start first. If you change one, change the other repo too.
 | `on_duty_requests` — field work outside the office (never written to `punches`) | dashboard | dashboard |
 | `payroll_salaries`, `payroll_recommendations`, `payroll_holidays`, `payroll_runs`, `payroll_lines`, `payroll_run_events` (reads `punches`, `leave_requests`, `punch_fixes`, `on_duty_requests`, `overtime_claims`) | dashboard | dashboard |
 | `overtime_claims` — overtime claims and approvals (reads `punches`, `punch_fixes`) | dashboard | dashboard |
-| `inventory_incharges`, `inventory_items`, `inventory_requests`, `inventory_returns` — items, stock, item requests and returns | dashboard | dashboard |
+| `inventory_incharges`, `inventory_warehouses`, `inventory_items`, `inventory_requests`, `inventory_returns`, `inventory_sales`, `inventory_movements` — items, stock and its history, item requests, returns and sales, by warehouse | dashboard | dashboard |
 | `expense_accountants`, `expense_requests`, `expense_attachments` — expense claims, receipts and who pays them | dashboard | dashboard |
 | `mail_messages`, `mail_recipients` — the mailbox: messages and who got each one (To / Cc / Bcc, read time) | dashboard | dashboard |
 | `issues`, `issue_comments` — the old Issues tab (replaced by the mailbox; left in place, unused) | — | — |

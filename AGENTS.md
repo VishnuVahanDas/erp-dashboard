@@ -59,11 +59,15 @@ backend/   Java 25, Spring Boot 4.1 (webmvc, jdbc, actuator), Maven wrapper
                                  cuts is PayrollRules.SHIFT_MIN = 8:30 h); payroll pays approved days. Sundays /
                                  holidays are never claimed: PayrollRules.addDayOffWork pays any work on them
                                  from the first hour, in the same bands
-    inventory/Inventory{Controller,Service,Repository}  /inventory/* items (brand, category, SKU) + stock, item requests, the in-charge
+    inventory/Inventory{Controller,Service,Repository}  /inventory/* warehouses, items (brand, category, SKU, warehouse) + stock, item requests, the in-charge
                                  list (own tables; in-charge is a list directors keep, not a role); approve
                                  locks the item row (FOR UPDATE) before taking stock; requests carry a priority;
                                  a delivery is returned at most once (request row locked + unique index) and
-                                 inspected by another in-charge (good -> back in stock, damaged -> written off)
+                                 inspected by another in-charge (good -> back in stock, damaged -> written off);
+                                 units sold without a request are sales (inventory_sales), which take the stock;
+                                 stock changes only through InventoryRepository.changeStock, which writes the item's
+                                 history (inventory_movements, append-only); costly items wait for a manager first
+                                 with no warehouse yet, startup creates IT Park from resources/inventory/it-park.tsv
     expense/Expense{Controller,Service,Repository}  /expenses/* claims with a receipt upload (multipart, 5 MB):
                                  pending -> manager/director approves -> an accountant pays (or declines with a
                                  reason) -> receiver confirms; accountants are a list directors keep
@@ -75,7 +79,7 @@ backend/   Java 25, Spring Boot 4.1 (webmvc, jdbc, actuator), Maven wrapper
                                  sender (and each Bcc person themselves), MailService.visible; replies join
                                  the thread (thread_id), each person sees only their messages of it; append-
                                  only, read_at per recipient. Replaced issue/ (its tables stay, unused)
-  src/test/java/org/ajeet/       unit tests for the pay, leave, overtime and mail (To / Cc / Bcc) rules
+  src/test/java/org/ajeet/       unit tests for the pay, leave, overtime and mail (To / Cc / Bcc) rules, and the inventory seed file
 tools/parity/  API snapshot + diff, to prove a backend refactor changes no response
 frontend/  React 19 + Vite 6, plain JSX, no router or state library
   src/App.jsx    shell, login, role dashboards, attendance views; on screens up to 900 px (useIsMobile,
@@ -95,8 +99,8 @@ frontend/  React 19 + Vite 6, plain JSX, no router or state library
   src/onduty.jsx  "On field" (UI name of on-duty), in Punch history only: request + own list under Missed
                  punches (employee); waiting cards + a Punches | On field switch (manager / director)
   src/overtime.jsx  overtime claims (employee, in Payslips) and Payroll → Overtime (approve / decline / grant)
-  src/inventory.jsx  Inventory tab: own requests + confirm receipt (employee), in-charge desk (requests,
-                 items & stock), read-only history (director / manager), in-charge list (director)
+  src/inventory.jsx  Inventory tab: own requests + confirm receipt (all roles; ItemPicker searches the items), in-charge desk (requests,
+                 warehouses, items & stock sheet + history, stock in, move, sales), the manager's approval step, who has what, read-only items / sales (director) and history (director / manager), in-charge list (director)
   src/orgchart.jsx  Org chart tab (all roles): centred on one person (managers above, peers beside, team
                  below), per-card team toggle, levels over 4 people wrap into a box of rows, search; directors also see the "no reporting manager" list
   src/expenses.jsx  Expenses tab, scope = dashboard: own claims + money to confirm (employee), decision queue +
@@ -179,8 +183,8 @@ docker-compose.yml  db (postgres:17) + backend + web (nginx), project name pinne
   new endpoint must enforce this scoping on the server, not just in the UI.
   Directors report to nobody: `AuthService` refuses reporting lines for a
   director and clears them when someone becomes one.
-- **Audit trails are append-only.** MBO entries and mail messages are never
-  edited or deleted, and leave decisions record who decided and when. Keep it
+- **Audit trails are append-only.** MBO entries, mail messages and inventory sales are never
+  edited or deleted (a wrong sale is cancelled with a reason), and leave decisions record who decided and when. Keep it
   that way.
 - **Bcc stays hidden on the server.** `MailService.visible` decides what each
   person sees of a message's recipients; never send the full Bcc list to anyone

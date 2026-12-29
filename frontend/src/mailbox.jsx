@@ -267,7 +267,7 @@ function ComposeDialog({ me, people, draft, onClose, onSent }) {
 }
 
 /** Pick people by name: type, then click a name or press Enter. Backspace on an empty box removes the last. */
-function PeoplePicker({ label, hint, value, onChange, people, taken, me, autoFocus }) {
+export function PeoplePicker({ label, hint, value, onChange, people, taken, me, autoFocus }) {
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   const input = useRef(null);
