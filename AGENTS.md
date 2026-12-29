@@ -78,7 +78,10 @@ backend/   Java 25, Spring Boot 4.1 (webmvc, jdbc, actuator), Maven wrapper
   src/test/java/org/ajeet/       unit tests for the pay, leave, overtime and mail (To / Cc / Bcc) rules
 tools/parity/  API snapshot + diff, to prove a backend refactor changes no response
 frontend/  React 19 + Vite 6, plain JSX, no router or state library
-  src/App.jsx    shell, login, role dashboards, attendance views
+  src/App.jsx    shell, login, role dashboards, attendance views; on screens up to 900 px (useIsMobile,
+                 same breakpoint as App.css) the sidebar is a pinned top bar (menu, logo, role switch | bell,
+                 profile, theme) and the modules a slide-in menu; the bell and profile menu render once,
+                 in the top bar on a phone and in the page header on a computer
   src/leave.jsx  leave module UI
   src/mbo.jsx    MBO module UI (labelled "Objectives") + Performance panel
   src/payroll.jsx  payroll UI: director run / salaries / holidays, manager view, payslips

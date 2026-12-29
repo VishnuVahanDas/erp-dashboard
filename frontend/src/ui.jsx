@@ -28,6 +28,8 @@ const paths = {
   crew: <><circle cx="9" cy="9" r="3.5" /><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6" /><circle cx="17" cy="8" r="2.5" /><path d="M16 14c2.8 0 5 2.2 5 5" /></>,
   sync: <><path d="M4 12a8 8 0 0 1 14-5.3L20 9" /><path d="M20 4v5h-5" /><path d="M20 12a8 8 0 0 1-14 5.3L4 15" /><path d="M4 20v-5h5" /></>,
   logout: <><path d="M15 4h4v16h-4" /><path d="M10 8l-4 4 4 4M6 12h10" /></>,
+  menu: <><path d="M4 6.5h16M4 12h16M4 17.5h16" /></>,
+  close: <><path d="M6 6l12 12M18 6L6 18" /></>,
   download: <><path d="M12 4v11M7 10l5 5 5-5" /><path d="M5 20h14" /></>,
   search: <><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4 4" /></>,
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
@@ -182,8 +184,10 @@ export function Empty({ title, hint }) {
 }
 
 export function Stat({ label, value, unit, accent, icon, foot }) {
+  // A long value (an amount like ₹1,60,000.00) takes the full row on a phone instead of being cut off (App.css).
+  const long = (typeof value === 'string' || typeof value === 'number') && String(value).length + (unit ? String(unit).length : 0) > 8;
   return (
-    <div className={`stat ${accent || ''}`}>
+    <div className={`stat ${accent || ''} ${long ? 'long' : ''}`}>
       <div className="stat-top"><span>{label}</span><Icon name={icon} /></div>
       <div className="stat-value">{value}{unit && <small>{unit}</small>}</div>
       {foot && <div className="stat-foot">{foot}</div>}

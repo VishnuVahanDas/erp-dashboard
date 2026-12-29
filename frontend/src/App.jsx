@@ -69,10 +69,56 @@ function RoleSwitch({ roles, role, onSwitch }) {
   );
 }
 
+/** Phone / small tablet layout: the sidebar becomes a top bar and the modules a slide-in menu (App.css, max-width: 900px). */
+const MOBILE_QUERY = '(max-width: 900px)';
+function useIsMobile() {
+  const [mobile, setMobile] = useState(() => window.matchMedia?.(MOBILE_QUERY).matches ?? false);
+  useEffect(() => {
+    const mq = window.matchMedia?.(MOBILE_QUERY);
+    if (!mq) return undefined;
+    const on = (e) => setMobile(e.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return mobile;
+}
+
 function Shell({ me, ctx, nav, tab, setTab, title, subtitle, actions, children }) {
+  const mobile = useIsMobile();
+  const [navOpen, setNavOpen] = useState(false);
+  const menuOpen = mobile && navOpen;
+  useEffect(() => { if (!mobile) setNavOpen(false); }, [mobile]);
+  // While the menu is open: Escape closes it and the page behind doesn't scroll.
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const esc = (e) => e.key === 'Escape' && setNavOpen(false);
+    window.addEventListener('keydown', esc);
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('keydown', esc); document.body.style.overflow = overflow; };
+  }, [menuOpen]);
+  const waiting = nav.some((n) => n.count);
+  // One bell and one profile menu at a time: in the top bar on a phone, in the page header on a computer.
+  const bell = (
+    <NotificationBell me={me} role={ctx.role}
+                      onGo={(t, as) => (as && as !== ctx.role ? ctx.switchRole(as, t) : setTab(t))} />
+  );
+  const profile = (
+    <ProfileMenu me={me} onPhotoChange={() => window.location.reload()}
+                 onPassword={ctx.openPassword} onLogout={ctx.logout} />
+  );
+  const go = (key) => { setTab(key); setNavOpen(false); };
+
   return (
     <div className="shell">
-      <aside className="sidebar">
+      <aside className={`sidebar ${menuOpen ? 'nav-open' : ''}`}>
+        {mobile && (
+          <button type="button" className="icon-btn neutral nav-toggle" aria-label="Open menu" aria-expanded={menuOpen}
+                  aria-controls="side-nav" onClick={() => setNavOpen(true)}>
+            <Icon name="menu" />
+            {waiting && <i className="nav-toggle-dot" aria-hidden="true" />}
+          </button>
+        )}
         <div className="brand">
           <DroneMark size={38} />
           <div>
@@ -80,17 +126,26 @@ function Shell({ me, ctx, nav, tab, setTab, title, subtitle, actions, children }
             <span>Drones ERP</span>
           </div>
         </div>
-        <RoleSwitch roles={me.roles} role={ctx.role} onSwitch={ctx.switchRole} />
-        <nav className="side-nav">
+        <RoleSwitch roles={me.roles} role={ctx.role} onSwitch={(r) => { setNavOpen(false); ctx.switchRole(r); }} />
+        <nav className="side-nav" id="side-nav" aria-label="Modules" {...(mobile && !menuOpen ? { inert: '' } : {})}>
+          {mobile && (
+            <div className="drawer-head">
+              <div className="brand"><DroneMark size={32} /><div><b>VYOM</b><span>Drones ERP</span></div></div>
+              <button type="button" className="icon-btn neutral" aria-label="Close menu" onClick={() => setNavOpen(false)}>
+                <Icon name="close" />
+              </button>
+            </div>
+          )}
           <span className="nav-label">{ROLE_META[ctx.role].nav}</span>
           {nav.map((n) => (
-            <button key={n.key} className={`nav-item ${tab === n.key ? 'active' : ''}`} onClick={() => setTab(n.key)}>
+            <button key={n.key} className={`nav-item ${tab === n.key ? 'active' : ''}`} onClick={() => go(n.key)}>
               <Icon name={n.icon} />
               <span>{n.label}</span>
               {n.count ? <em className="nav-count">{n.count}</em> : null}
             </button>
           ))}
         </nav>
+        {menuOpen && <div className="nav-backdrop" aria-hidden="true" onClick={() => setNavOpen(false)} />}
         <div className="side-foot">
           <div className="me-chip">
             <Avatar label={me.name || me.email} />
@@ -99,6 +154,8 @@ function Shell({ me, ctx, nav, tab, setTab, title, subtitle, actions, children }
               <span>{ROLE_META[ctx.role].label}{me.enrollNumber ? ` · #${me.enrollNumber}` : ''}</span>
             </div>
           </div>
+          {mobile && bell}
+          {mobile && profile}
           <InstallButton />
           <ThemeToggle />
         </div>
@@ -112,11 +169,9 @@ function Shell({ me, ctx, nav, tab, setTab, title, subtitle, actions, children }
           </div>
           <div className="head-right">
             {/* an item can belong to another role (your own missed punch while viewing as manager) */}
-            <NotificationBell me={me} role={ctx.role}
-                              onGo={(t, as) => (as && as !== ctx.role ? ctx.switchRole(as, t) : setTab(t))} />
+            {!mobile && bell}
             <Clock />
-            <ProfileMenu me={me} onPhotoChange={() => window.location.reload()}
-                         onPassword={ctx.openPassword} onLogout={ctx.logout} />
+            {!mobile && profile}
             {actions}
           </div>
         </header>
