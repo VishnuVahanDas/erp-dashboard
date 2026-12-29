@@ -63,6 +63,12 @@ class AttendanceRepository {
                         rs.getString(3), rs.getString(4), null)).list();
     }
 
+    /** The day of this device user's first punch ever (yyyy-MM-dd), or null without any. */
+    String firstDay(int enrollNumber) {
+        return db.sql("SELECT COALESCE(min(punch_time)::date::text, '') FROM punches WHERE enroll_number = ?")
+                .param(enrollNumber).query(String.class).optional().filter(d -> !d.isEmpty()).orElse(null);
+    }
+
     /** Punches of these device users: today only, one date, or all (500 newest). enrolls not empty. */
     List<AttendanceService.AttendancePunch> forTeam(Collection<Integer> enrolls, boolean todayOnly, LocalDate date) {
         String sql = SELECT + "WHERE p.enroll_number IN (:enrolls)" +

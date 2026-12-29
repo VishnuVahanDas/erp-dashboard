@@ -84,6 +84,12 @@ public class LeaveService {
         return repo.requests("r.account_id = ?", accountId);
     }
 
+    /** One person's requests, for a director (anyone) or their manager (reportees). */
+    public List<LeaveRequest> forPerson(AuthService.Account who, long accountId) {
+        if (!canManage(who, accountId)) throw new Forbidden("you can only see leave for people who report to you");
+        return forAccount(accountId);
+    }
+
     /** Requests of everyone who reports to this manager (never the manager's own). */
     public List<LeaveRequest> forTeam(long managerId) {
         return repo.requests(TEAM.formatted("r.account_id"), managerId, managerId);

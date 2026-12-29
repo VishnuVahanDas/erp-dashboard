@@ -1,7 +1,9 @@
-/* My calendar — one month of the employee's own days: holidays, leave and attendance. */
+/* One month of a person's days: holidays, leave and attendance. My calendar (the employee's own) and
+   the Calendar tab, where a manager picks a reportee and a director picks anyone. */
 
 import { useEffect, useMemo, useState } from 'react';
-import { Modal, call, fmtDuration, hhmm, minutesBetween, todayStr } from './ui.jsx';
+import { createPortal } from 'react-dom';
+import { Avatar, Empty, Modal, call, fmtDuration, groupByDay, hhmm, minutesBetween, todayStr } from './ui.jsx';
 import { CATS, HALF, isShort, useHolidays } from './leave.jsx';
 
 // Mirrors PayrollRules: a working day needs an 8:30 h first-to-last span (10 minutes of grace);
@@ -84,16 +86,91 @@ function describe(d, { today, days, requests, holidays, linked, since }) {
  */
 export function WorkCalendar({ me, days, linked }) {
   const [month, setMonth] = useState(() => todayStr().slice(0, 7)); // yyyy-MM
-  const [open, setOpen] = useState(null); // yyyy-MM-dd of the day dialog
   const [requests, setRequests] = useState([]);
   const holidays = useHolidays(me);
-  const today = todayStr();
 
   useEffect(() => {
     call('GET', '/api/leave/my', null, me.token).then((d) => setRequests(d.requests || [])).catch(() => {});
   }, [me.token]);
 
   const since = useMemo(() => Object.keys(days).sort()[0] || null, [days]);
+
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h3>My calendar</h3>
+        <span className="muted">Holidays, leave and attendance</span>
+      </div>
+      <MonthCalendar month={month} setMonth={setMonth} days={days} requests={requests} holidays={holidays}
+                     linked={linked} since={since} own />
+    </section>
+  );
+}
+
+/**
+ * The Calendar tab of the manager / director dashboard: the same calendar for one person of `people`
+ * (a manager's reportees, everyone for a director). personId / onPick: the chosen person, kept by the
+ * dashboard so People details can open it. The server checks again who may see whom.
+ */
+export function PeopleCalendar({ me, people, personId, onPick }) {
+  const [month, setMonth] = useState(() => todayStr().slice(0, 7));
+  const [data, setData] = useState(null); // {key, days, linked, since, requests, holidays} of one person and month
+  const [error, setError] = useState(null);
+
+  // active accounts, once each: a manager's list has one row per project
+  const list = useMemo(() => [...new Map(people.filter((p) => p.status === 'active').map((p) => [p.id, p])).values()]
+    .sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email)), [people]);
+  const person = list.find((p) => p.id === personId) || list[0];
+  const id = person?.id;
+  const key = `${id}|${month}`;
+
+  useEffect(() => {
+    if (id == null) return undefined;
+    let live = true; // an answer for the previous person or month is dropped
+    const load = () => Promise.all([
+      call('GET', `/api/attendance/person/${id}?month=${month}`, null, me.token),
+      call('GET', `/api/leave/person/${id}`, null, me.token),
+      call('GET', '/api/payroll/holidays', null, me.token), // together: a day must not look absent until all three are in
+    ]).then(([a, l, h]) => {
+      if (!live) return;
+      const days = groupByDay(a.punches || []);
+      // an approved fix or on-field day can be earlier than the first device punch
+      const since = [a.since, Object.keys(days).sort()[0]].filter(Boolean).sort()[0] || null;
+      setData({ key: `${id}|${month}`, days, linked: a.linked, since, requests: l.requests || [],
+        holidays: Object.fromEntries((h.holidays || []).map((x) => [x.day, x.name])) });
+      setError(null);
+    }).catch((e) => live && setError(e.message));
+    setError(null);
+    load();
+    const t = setInterval(load, 30000);
+    return () => { live = false; clearInterval(t); };
+  }, [me.token, id, month]);
+
+  if (!person) return <section className="panel"><Empty title="Nobody to show yet" hint="People appear here once they are active and, for a manager, report to you." /></section>;
+  const name = person.name || person.email;
+  const ready = data?.key === key; // never draw one person's days under another's name
+
+  return (
+    <section className="panel">
+      <div className="toolbar wcal-pick">
+        <Avatar key={id} label={name} accountId={id} />
+        <select aria-label="Whose calendar" value={id} onChange={(e) => onPick(Number(e.target.value))}>
+          {list.map((p) => <option key={p.id} value={p.id}>{p.name || p.email}{p.id === me.id ? ' (you)' : ''}{p.employeeCode ? ` · ${p.employeeCode}` : ''}</option>)}
+        </select>
+        <span className="muted push">{person.designation || 'Holidays, leave and attendance'}</span>
+      </div>
+      {error && <div className="inline err">{error}</div>}
+      <MonthCalendar key={id} month={month} setMonth={setMonth} loading={!ready} holidays={ready ? data.holidays : {}}
+                     days={ready ? data.days : {}} requests={ready ? data.requests : []}
+                     linked={ready ? data.linked : person.enrollNumber != null} since={ready ? data.since : null} />
+    </section>
+  );
+}
+
+/** The month grid with its totals, legend and day dialog. own: the viewer's own days (wording only). */
+function MonthCalendar({ month, setMonth, days, requests, holidays, linked, since, loading = false, own = false }) {
+  const [open, setOpen] = useState(null); // yyyy-MM-dd of the day dialog
+  const today = todayStr();
   const ctx = { today, days, requests, holidays, linked, since };
 
   const first = `${month}-01`;
@@ -118,12 +195,7 @@ export function WorkCalendar({ me, days, linked }) {
   sum.avg = spanDays ? Math.round(sum.minutes / spanDays) : 0;
 
   return (<>
-    <section className="panel">
-      <div className="panel-head">
-        <h3>My calendar</h3>
-        <span className="muted">Holidays, leave and attendance</span>
-      </div>
-      <div className="cal wcal">
+      <div className="cal wcal" aria-busy={loading}>
         <div className="cal-head">
           <button className="icon-btn neutral" title="Previous month" onClick={() => shift(-1)}>‹</button>
           <div><b>{title}</b><span className="muted">{sum.working} working day{sum.working === 1 ? '' : 's'}</span></div>
@@ -131,7 +203,7 @@ export function WorkCalendar({ me, days, linked }) {
           {month !== today.slice(0, 7) && <button className="btn ghost small" onClick={() => setMonth(today.slice(0, 7))}>Today</button>}
         </div>
 
-        <div className="wcal-facts">
+        {loading ? <div className="wcal-facts">Loading…</div> : <div className="wcal-facts">
           {linked && <span><b>{sum.worked}</b>days worked</span>}
           {linked && <span><b>{fmtDuration(sum.minutes)}</b>on base</span>}
           {linked && <span title={`Average first-to-last span over ${spanDays} day(s) with an in and an out`}><b>{fmtDuration(sum.avg)}</b>avg / day</span>}
@@ -139,12 +211,12 @@ export function WorkCalendar({ me, days, linked }) {
           <span><b>{sum.holidays}</b>holiday{sum.holidays === 1 ? '' : 's'}</span>
           {linked && <span className={sum.absent ? 'bad' : ''}><b>{sum.absent}</b>absent</span>}
           {linked && <span className={sum.flagged ? 'warn' : ''}><b>{sum.flagged}</b>short / missing punch</span>}
-        </div>
+        </div>}
 
         <div className="cal-grid">
           {WEEKDAYS.map((w) => <span key={w} className={`cal-wd ${w === 'Sun' ? 'sun' : ''}`}>{w}</span>)}
           {Array.from({ length: lead }, (_, i) => <span key={`x${i}`} />)}
-          {info.map((x) => <DayCell key={x.d} x={x} isToday={x.d === today} onOpen={() => setOpen(x.d)} />)}
+          {info.map((x) => <DayCell key={x.d} x={x} isToday={x.d === today} onOpen={() => !loading && setOpen(x.d)} />)}
         </div>
 
         <div className="cal-legend">
@@ -157,11 +229,10 @@ export function WorkCalendar({ me, days, linked }) {
           <span><i className="sw holiday" />Holiday</span>
           <span><i className="sw sun" />Sunday</span>
         </div>
-        {!linked && <p className="wcal-note muted">Attendance appears here once a director links your account to the attendance terminal.</p>}
+        {!linked && <p className="wcal-note muted">Attendance appears here once a director links {own ? 'your' : 'this'} account to the attendance terminal.</p>}
       </div>
-    </section>
 
-    {open && <DayDialog x={describe(open, ctx)} onClose={() => setOpen(null)} />}
+    {open && !loading && createPortal(<DayDialog x={describe(open, ctx)} own={own} onClose={() => setOpen(null)} />, document.body)}
   </>);
 }
 
@@ -196,19 +267,19 @@ function DayCell({ x, isToday, onOpen }) {
 
 /* ---------------------------------------------------------------- details */
 
-function DayDialog({ x, onClose }) {
+function DayDialog({ x, own, onClose }) {
   const k = KIND[x.kind];
   const worked = x.list.length > 0;
   const shortBy = Math.max(0, x.required - x.span);
   const why = {
     present: `Met the ${hm(x.required)} h needed for the day.`,
     short: `${fmtDuration(shortBy)} short of the ${hm(x.required)} h needed for the day.`,
-    missing: 'Only one punch for this day: the check-out (or check-in) is missing. Request a fix from Punch history.',
+    missing: `Only one punch for this day: the check-out (or check-in) is missing.${own ? ' Request a fix from Punch history.' : ''}`,
     absent: 'A working day with no punches and no approved leave.',
     leave: 'Covered by approved leave.',
     holiday: x.span >= 60 ? 'Company holiday, paid: the time worked is paid as overtime too.' : 'Company holiday, a paid day off.',
     sunday: x.span >= 60 ? 'Weekly off: the time worked is paid as overtime.' : 'Weekly off.',
-    today: x.onBase ? 'You are on base right now.' : worked ? 'Signed out for now.' : 'No punch yet today.',
+    today: x.onBase ? `${own ? 'You are' : 'They are'} on base right now.` : worked ? 'Signed out for now.' : 'No punch yet today.',
     future: 'Not counted yet.',
     none: 'No attendance is recorded for this day.',
   }[x.kind];

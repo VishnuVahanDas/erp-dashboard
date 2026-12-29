@@ -112,7 +112,8 @@ frontend/  React 19 + Vite 6, plain JSX, no router or state library
                  (icon.svg / icon-maskable.svg are the sources of the PNGs)
   public/sw.js   service worker: caches only index.html and /assets/, never /api (personal data);
                  registered in main.jsx in production builds only
-  src/calendar.jsx  My calendar on the employee's My dashboard: holidays, leave and attendance per day;
+  src/calendar.jsx  My calendar on the employee's My dashboard: holidays, leave and attendance per day; PeopleCalendar
+                 is the same grid (MonthCalendar) for a picked person in the manager / director Calendar tab;
                  its day rules copy PayrollRules (SHIFT_MIN, HALF_DAY_REQUIRED_MIN, GRACE_MIN), so change both together
   src/ui.jsx     shared components (Modal, Stat, Icon...) and date/time helpers
   src/App.css    all styles

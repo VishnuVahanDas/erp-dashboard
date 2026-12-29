@@ -9,7 +9,7 @@ import { EmployeePayslips, OpsPayroll } from './payroll.jsx';
 import { PersonDialog, TeamsView } from './team.jsx';
 import { MyPunchFixes, PunchFixQueue } from './punchfix.jsx';
 import { MyOnField, OnFieldHistory, OnFieldQueue, onFieldFor, pendingOnField } from './onduty.jsx';
-import { WorkCalendar } from './calendar.jsx';
+import { PeopleCalendar, WorkCalendar } from './calendar.jsx';
 import { NotificationBell } from './notify.jsx';
 import { EmployeeInventory, OpsInventory } from './inventory.jsx';
 import { OrgChart } from './orgchart.jsx';
@@ -808,6 +808,7 @@ function OpsView({ me, ctx, scope }) {
   const [pq, setPq] = useState('');
   const [peopleView, setPeopleView] = useState('teams'); // director: teams | all
   const [viewing, setViewing] = useState(null); // person whose details are open
+  const [calendarOf, setCalendarOf] = useState(null); // account id picked in the Calendar tab (null = the first)
   const [editing, setEditing] = useState(null); // null | 'new' | person
   const [leaves, setLeaves] = useState([]);
   const [leaveBalanceOf, setLeaveBalanceOf] = useState(null); // (accountId, year) -> balances
@@ -908,6 +909,7 @@ function OpsView({ me, ctx, scope }) {
     today: [isDirector ? 'Dashboard' : 'Team today', isDirector ? 'Live operations' : 'Your reportees'],
     all: [isDirector ? 'Punch history' : 'Team punches', isDirector ? 'All punches' : 'Your reportees'],
     people: [peopleLabel, isDirector ? 'Roles & reporting' : 'People who report to you'],
+    calendar: ['Calendar', isDirector ? 'Everyone · holidays, leave & attendance' : 'Your team · holidays, leave & attendance'],
     leave: ['Leave requests', isDirector ? 'Everyone · LTS' : 'Your team · LTS'],
     mbo: ['Objectives', isDirector ? 'Everyone · weekly objectives & conversations' : 'Your team · weekly objectives & conversations'],
     payroll: ['Payroll', isDirector ? 'Salaries, holidays & monthly runs' : 'Your team · finalized months'],
@@ -937,6 +939,7 @@ function OpsView({ me, ctx, scope }) {
              { key: 'today', label: isDirector ? 'Dashboard' : 'Team today', icon: 'radar' },
              { key: 'all', label: isDirector ? 'Punch history' : 'Team punches', icon: 'log', count: pendingOnField(onDuty, me) },
              { key: 'people', label: peopleLabel, icon: 'crew', count: isDirector ? 0 : headcount },
+             { key: 'calendar', label: 'Calendar', icon: 'calendar' },
              { key: 'leave', label: 'Leave requests', icon: 'calendar', count: pendingLeave },
              { key: 'mbo', label: 'Objectives', icon: 'chat', count: mboWaiting },
              { key: 'payroll', label: 'Payroll', icon: 'money' },
@@ -1086,8 +1089,10 @@ function OpsView({ me, ctx, scope }) {
 
       {viewing && <PersonDialog me={me} person={viewing} leaves={leaves} balanceOf={leaveBalanceOf} mbos={mbos}
                                 onLeaveChanged={loadLeave} onClose={() => setViewing(null)}
+                                onCalendar={viewing.status === 'active' ? () => { setCalendarOf(viewing.id); setTab('calendar'); setViewing(null); } : undefined}
                                 onEdit={isDirector ? () => { setEditing(viewing); setViewing(null); } : undefined} />}
 
+      {tab === 'calendar' && <PeopleCalendar me={me} people={people} personId={calendarOf} onPick={setCalendarOf} />}
       {tab === 'leave' && <OpsLeave me={me} isDirector={isDirector} requests={leaves} balanceOf={leaveBalanceOf} reload={loadLeave} />}
       {tab === 'mbo' && <OpsMbo me={me} isDirector={isDirector} threads={mbos} people={people} reload={loadMbo} />}
       {tab === 'payroll' && <OpsPayroll me={me} isDirector={isDirector} people={people} />}

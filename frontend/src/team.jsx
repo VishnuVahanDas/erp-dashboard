@@ -145,7 +145,7 @@ export function TeamsView({ people, leaves, onOpenPerson }) {
 
 /* --------------------------------------------------------- person details */
 
-function Attendance({ me, person }) {
+function Attendance({ me, person, onCalendar }) {
   const [month, setMonth] = useState(thisMonth());
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -173,6 +173,7 @@ function Attendance({ me, person }) {
     <section className="person-sec">
       <div className="person-sec-head">
         <h4><Icon name="clock" size={15} />Attendance</h4>
+        {onCalendar && <button className="btn ghost small" onClick={onCalendar}><Icon name="calendar" size={15} />Open calendar</button>}
         <div className="month-step">
           <button className="icon-btn neutral" title="Previous month" onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>
           <span>{monthLabel(month)}</span>
@@ -237,7 +238,7 @@ function Payroll({ me, person }) {
  * parent already loaded (scoped to the viewer); attendance and payroll are
  * fetched here through scoped endpoints.
  */
-export function PersonDialog({ me, person, leaves, balanceOf, mbos, onLeaveChanged, onClose, onEdit }) {
+export function PersonDialog({ me, person, leaves, balanceOf, mbos, onLeaveChanged, onClose, onEdit, onCalendar }) {
   const year = new Date().getFullYear();
   const balance = balanceOf ? balanceOf(person.id, year) : [];
   const [quotaOpen, setQuotaOpen] = useState(false);
@@ -298,7 +299,7 @@ export function PersonDialog({ me, person, leaves, balanceOf, mbos, onLeaveChang
         ) : <p className="dim">No leave requests.</p>}
       </section>
 
-      <Attendance me={me} person={person} />
+      <Attendance me={me} person={person} onCalendar={onCalendar} />
       <Payroll me={me} person={person} />
 
       <section className="person-sec">
