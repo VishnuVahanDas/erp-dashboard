@@ -44,7 +44,8 @@ class AttendanceController {
 
     record Punches(List<AttendanceService.AttendancePunch> punches) {}
 
-    record PersonMonth(String month, boolean linked, List<AttendanceService.AttendancePunch> punches) {}
+    /** since: the day of their first device punch ever (null without any), so the calendar doesn't call earlier days absent. */
+    record PersonMonth(String month, boolean linked, String since, List<AttendanceService.AttendancePunch> punches) {}
 
     /** Approved punch fixes and on-duty days as log entries: whose (null = everyone), day range optional. */
     private List<AttendanceService.AttendancePunch> added(Set<Integer> enrolls, LocalDate from, LocalDate toExclusive) {
@@ -73,7 +74,7 @@ class AttendanceController {
         return new Punches(today ? punches : withFixes(punches, added(enrolls, day, day == null ? null : day.plusDays(1))));
     }
 
-    /** One person's month for the People details: directors anyone, managers their reportees. */
+    /** One person's month for the People details and the Calendar tab: directors anyone, managers their reportees. */
     @GetMapping("/person/{id:\\d+}")
     PersonMonth person(@CurrentAccount AuthService.Account me, @PathVariable String id,
                        @RequestParam(required = false) String month) throws IOException {
@@ -91,9 +92,10 @@ class AttendanceController {
             throw new IllegalArgumentException("month must be YYYY-MM");
         }
         LocalDate from = ym.atDay(1), to = ym.plusMonths(1).atDay(1);
-        return new PersonMonth(ym.toString(), person.enrollNumber() != null, person.enrollNumber() == null ? List.of()
-                : withFixes(attendance.punchesBetween(person.enrollNumber(), from, to),
-                        added(Set.of(person.enrollNumber()), from, to)));
+        Integer enroll = person.enrollNumber();
+        if (enroll == null) return new PersonMonth(ym.toString(), false, null, List.of());
+        return new PersonMonth(ym.toString(), true, attendance.firstDay(enroll),
+                withFixes(attendance.punchesBetween(enroll, from, to), added(Set.of(enroll), from, to)));
     }
 
     @GetMapping("/today")

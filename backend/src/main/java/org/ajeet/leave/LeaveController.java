@@ -89,6 +89,13 @@ class LeaveController {
         return out;
     }
 
+    /** One person's requests for the Calendar tab: directors anyone, managers their reportees. */
+    @GetMapping("/person/{id:\\d+}")
+    Map<String, List<LeaveService.LeaveRequest>> person(@CurrentAccount AuthService.Account me, @PathVariable String id) {
+        Guard.requireAnyRole(me, AuthService.DIRECTOR, AuthService.MANAGER);
+        return Map.of("requests", leave.forPerson(me, Long.parseLong(id)));
+    }
+
     /**
      * One person's own quota, {personal?, sick?} (null = back to the company default): a director
      * for anyone, a manager for reportees (checked in the service). Answers their new balance.

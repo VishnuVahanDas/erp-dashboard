@@ -43,6 +43,11 @@ public class AttendanceService {
         return repo.between(enrollNumber, from, toExclusive);
     }
 
+    /** The day of this device user's first punch (yyyy-MM-dd), null without any: earlier days aren't absences. */
+    public String firstDay(int enrollNumber) {
+        return repo.firstDay(enrollNumber);
+    }
+
     /** Everyone who punched today - the director dashboard card. */
     public List<AttendancePunch> punchesToday() {
         return repo.punchRows("WHERE p.punch_time::date = current_date", null);

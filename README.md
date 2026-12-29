@@ -200,7 +200,7 @@ Photos are stored in the database and cached by the browser (privately, never by
 | POST | `/api/on-duty/{id}/cancel` | owner, the person's manager, director | owner: pending, or approved and not started; an approved request in a finalized/paid payroll month can't be cancelled |
 | GET  | `/api/on-duty/team` | manager | reportees' requests (never your own) |
 | GET  | `/api/on-duty/all` | director | everyone's requests |
-| GET  | `/api/attendance/person/{accountId}?month=YYYY-MM` | director (anyone), manager (reportees) | one person's punches that month (+ approved fixes and on-duty days) + `linked`; for the People details |
+| GET  | `/api/attendance/person/{accountId}?month=YYYY-MM` | director (anyone), manager (reportees) | one person's punches that month (+ approved fixes and on-duty days) + `linked` and `since` (the day of their first device punch, or `null`); for the People details and the Calendar tab |
 | GET  | `/api/attendance/today`, `/all` | director | everyone's punches (`/all` + approved fixes and on-duty days) |
 | GET  | `/api/team` | manager | reportees (one row per project line) |
 | GET  | `/api/people` | director | everyone + roles + `reportsTo` + `employeeCode` + `pan` + `designation` |
@@ -217,6 +217,7 @@ Photos are stored in the database and cached by the browser (privately, never by
 | POST | `/api/leave/{id}/cancel` | owner, reporting manager, director | owner: pending, or approved and not started; approved leave in a finalized/paid payroll month can't be cancelled |
 | GET  | `/api/leave/team` | manager | reportees' `requests`, plus `usage` (approved + pending days per person, year and category), `quotas` and `personQuotas` (`{accountId, category, days, setBy, setAt}`) |
 | GET  | `/api/leave/all` | director | everyone's `requests`, `usage`, `quotas` and `personQuotas` |
+| GET  | `/api/leave/person/{accountId}` | director (anyone), manager (reportees) | that person's `requests`; for the Calendar tab |
 | GET / PUT | `/api/leave/quotas` | signed in / director | company default `{personal, sick}` days per calendar year |
 | PUT  | `/api/leave/quotas/{accountId}` | director (anyone), the person's manager (reportees); never your own | `{personal?, sick?}`: that person's own days per year; `null` = back to the company default, a missing key = unchanged. Returns their `balance` |
 
@@ -284,6 +285,12 @@ doesn't excuse a day. Days before the person's first punch aren't marked absent.
 Clicking a day shows its punches, leave and holiday. It is built in the browser
 from `/api/attendance/my`, `/api/leave/my` and `/api/payroll/holidays`, with no
 endpoint of its own.
+
+Managers and directors have the same calendar in their **Calendar** tab for one
+person at a time: a manager picks from their reportees, a director from every
+active person. **Open calendar** in the person's details (People / My team) goes
+straight to it. It reads `/api/attendance/person/{id}` for the month and
+`/api/leave/person/{id}`, both checked on the server.
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
