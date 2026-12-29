@@ -83,7 +83,7 @@ function RoleSwitch({ roles, role, onSwitch, counts = {} }) {
         <button key={r} role="tab" aria-selected={r === role} className={r === role ? 'active' : ''}
                 title={`Switch to ${ROLE_META[r].label} dashboard`} onClick={() => onSwitch(r)}>
           <Icon name={ROLE_META[r].icon} size={15} /><span>{ROLE_META[r].label}</span>
-          {r !== role && counts[r] ? <em className="nav-count" title={`${counts[r]} waiting on your ${ROLE_META[r].label} dashboard`}>{counts[r]}</em> : null}
+          {r !== role && counts[r] ? <em className="role-count" title={`${counts[r]} waiting on your ${ROLE_META[r].label} dashboard`}>{counts[r] > 99 ? '99+' : counts[r]}</em> : null}
         </button>
       ))}
     </div>

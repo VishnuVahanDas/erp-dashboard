@@ -544,6 +544,13 @@ tbody tr:last-child td { border-bottom: none; }
 .role-switch button:hover { color: var(--text); }
 .role-switch button.active { background: var(--cyan-soft); color: var(--cyan); }
 .role-switch button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1px; }
+.role-switch button { position: relative; }
+/* items waiting on another of your dashboards: a dot with the number in the button's corner */
+.role-count {
+  position: absolute; top: 3px; right: 4px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box;
+  display: grid; place-items: center; border-radius: 99px; font-style: normal; font-size: 10px; font-weight: 700;
+  line-height: 1; background: var(--saffron); color: var(--on-accent); pointer-events: none;
+}
 
 .role-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .role-chips .role { padding: 3px 9px; border-radius: 6px; background: rgba(var(--tint-rgb), 0.05); }
@@ -1076,6 +1083,7 @@ button.link.who:hover > span { color: var(--cyan); }
   .approval { grid-template-columns: 1fr; }
   .role-switch { margin: 0; grid-auto-columns: auto; padding: 3px; }
   .role-switch span { display: none; }
+  .role-count { top: -6px; right: -6px; min-width: 15px; height: 15px; padding: 0 3px; font-size: 9px; box-shadow: 0 0 0 2px var(--panel-solid); } /* off the corner of the small button */
   .main-head { margin-bottom: 18px; align-items: flex-start; }
   .main-head h1 { font-size: 24px; }
 }
