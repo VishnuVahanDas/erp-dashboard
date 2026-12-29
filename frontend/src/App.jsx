@@ -35,6 +35,24 @@ const store = {
   del(k) { try { localStorage.removeItem(k); } catch { /* private mode */ } },
 };
 
+/* The open module, per person and dashboard, kept for this browser tab only (sessionStorage):
+   a refresh comes back to it, a new tab or a new sign-in starts on the first module. */
+const EMPLOYEE_TABS = ['home', 'log', 'leave', 'mbo', 'payslips', 'inventory', 'expenses', 'mailbox', 'org'];
+const OPS_TABS = ['today', 'all', 'people', 'calendar', 'leave', 'mbo', 'payroll', 'inventory', 'expenses', 'mailbox', 'org'];
+function useSavedTab(me, role, tabs, startTab) {
+  const key = `vyom_tab_${me.id}_${role}`;
+  const [tab, setTab] = useState(() => {
+    if (startTab) return startTab;
+    let saved = null;
+    try { saved = sessionStorage.getItem(key); } catch { /* storage unavailable */ }
+    return tabs.includes(saved) ? saved : tabs[0];
+  });
+  useEffect(() => {
+    try { sessionStorage.setItem(key, tab); } catch { /* storage unavailable */ }
+  }, [key, tab]);
+  return [tab, setTab];
+}
+
 
 /* ---------------------------------------------------------------- shared */
 
@@ -333,7 +351,7 @@ function HourChart({ punches }) {
 /* ------------------------------------------------------------- employee */
 
 function EmployeeView({ me, ctx }) {
-  const [tab, setTab] = useState(ctx.startTab || 'home');
+  const [tab, setTab] = useSavedTab(me, 'employee', EMPLOYEE_TABS, ctx.startTab);
   const [punches, setPunches] = useState([]);
   const [myFixes, setMyFixes] = useState([]); // own punch-fix requests, from MyPunchFixes
   const [myField, setMyField] = useState([]); // own on-field requests, from MyOnField
@@ -796,7 +814,7 @@ function PasswordDialog({ me, onClose }) {
  */
 function OpsView({ me, ctx, scope }) {
   const isDirector = scope === 'director';
-  const [tab, setTab] = useState(ctx.startTab || 'today');
+  const [tab, setTab] = useSavedTab(me, scope, OPS_TABS, ctx.startTab);
   const [today, setToday] = useState([]);
   const [all, setAll] = useState([]);
   const [people, setPeople] = useState([]);

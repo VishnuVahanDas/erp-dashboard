@@ -200,6 +200,10 @@ docker-compose.yml  db (postgres:17) + backend + web (nginx), project name pinne
   header): a tab without one throws and blanks the whole manager / director
   dashboard. A new module's tab also gets its waiting count (`count`) and bell
   items in `NotificationController`, like leave and expenses.
+- **Every tab key is also listed in `OPS_TABS` / `EMPLOYEE_TABS`** (App.jsx):
+  `useSavedTab` keeps the open tab in sessionStorage so a refresh comes back to
+  it, and only restores keys from those lists (a missing one falls back to the
+  first tab after a refresh).
 - **A new role value** must also be added to the `account_roles` CHECK in
   `AuthRepository` (create + the drop/add migration), or saving it fails.
 - Derived views (like the MBO Performance panel) can be computed in the
