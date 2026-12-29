@@ -686,7 +686,10 @@ tbody tr:last-child td { border-bottom: none; }
 .wcal-facts b { color: var(--text); font-family: var(--mono); margin-right: 5px; }
 .wcal-facts .bad b { color: var(--red); }
 .wcal-facts .warn b { color: var(--saffron); }
-/* wcal-pick: whose calendar, in the manager / director Calendar tab */
+/* wcal-pick: whose calendar, under the manager / director People / My team list; "Open calendar" scrolls to it,
+   clear of the pinned phone top bar */
+.people-calendar { margin-top: 8px; scroll-margin-top: 16px; }
+@media (max-width: 900px) { .people-calendar { scroll-margin-top: 84px; } }
 .wcal-pick select { flex: 1 1 200px; width: auto; min-width: 0; max-width: 320px; }
 .wcal-note { margin: 10px 0 0; font-size: 12px; }
 .sw.present { background: rgba(var(--green-rgb), 0.3); border-color: var(--green); }

@@ -1,5 +1,5 @@
 /* One month of a person's days: holidays, leave and attendance. My calendar (the employee's own) and
-   the Calendar tab, where a manager picks a reportee and a director picks anyone. */
+   the calendar under the People / My team list, where a manager picks a reportee and a director picks anyone. */
 
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -108,7 +108,7 @@ export function WorkCalendar({ me, days, linked }) {
 }
 
 /**
- * The Calendar tab of the manager / director dashboard: the same calendar for one person of `people`
+ * The calendar under the People / My team list of the manager / director dashboard: the same calendar for one person of `people`
  * (a manager's reportees, everyone for a director). personId / onPick: the chosen person, kept by the
  * dashboard so People details can open it. The server checks again who may see whom.
  */
