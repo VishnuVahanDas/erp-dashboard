@@ -625,7 +625,8 @@ tbody tr:last-child td { border-bottom: none; }
 .cal-head > div { display: flex; flex-direction: column; min-width: 170px; text-align: center; }
 .cal-head b { font-size: 15px; }
 .cal-head .muted { font-size: 12px; }
-.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; } /* minmax(0, ...): days shrink to fit a phone instead of their text widening the grid */
+.cal-day, .cal-wd { min-width: 0; }
 .cal-wd { font-family: var(--mono); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); text-align: center; padding-bottom: 4px; }
 .cal-wd.sun { color: var(--red); opacity: 0.7; }
 .cal-day {
@@ -1075,6 +1076,11 @@ button.link.who:hover > span { color: var(--cyan); }
 @keyframes fade-in { from { opacity: 0; } }
 @media (max-width: 560px) {
   .form-grid { grid-template-columns: 1fr; }
+  .cal-grid { gap: 3px; }
+  .cal-wd { font-size: 9px; letter-spacing: 0.04em; }
+  .cal-day { padding: 3px 4px; border-radius: 6px; aspect-ratio: 0.95; }
+  .cal-day > span { font-size: 11px; }
+  .cal-head > div { min-width: 0; flex: 1; }
   .stats { grid-template-columns: 1fr 1fr; gap: 10px; }
   .stats:has(.stat.long) { grid-template-columns: 1fr; } /* a row of amounts: one per line, nothing cut off */
   .stat-value { font-size: 28px; }
