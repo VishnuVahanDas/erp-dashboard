@@ -10,6 +10,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Avatar, Empty, Icon, Modal, Toasts, call, usePeople } from './ui.jsx';
+import { ChangeHistory } from './activity.jsx';
 
 const EXPENSE_TYPES = [
   'Travel',
@@ -179,6 +180,7 @@ function AccountantsPanel({ me, people, flash, setError }) {
           </select>
           <button className="btn primary small" disabled={!pick} onClick={add}><Icon name="plus" size={15} />Make accountant</button>
         </div>
+        <ChangeHistory me={me} area="expenses" actions="accountant-added,accountant-removed" changed={list} />
       </>)}
     </section>
   );

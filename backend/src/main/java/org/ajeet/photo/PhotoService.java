@@ -1,5 +1,6 @@
 package org.ajeet.photo;
 
+import org.ajeet.activity.ActivityService;
 import org.ajeet.auth.AuthService;
 import org.ajeet.web.Forbidden;
 import org.springframework.stereotype.Service;
@@ -19,8 +20,10 @@ public class PhotoService {
     private static final int MAX_SIZE_BYTES = MAX_SIZE_KB * 1024;
 
     private final PhotoRepository repo;
+    private final ActivityService activity;
 
-    PhotoService(PhotoRepository repo) {
+    PhotoService(PhotoRepository repo, ActivityService activity) {
+        this.activity = activity;
         this.repo = repo;
     }
 
@@ -38,6 +41,7 @@ public class PhotoService {
             throw new IllegalArgumentException("Photo must be under " + MAX_SIZE_KB + " KB");
         }
         repo.savePhoto(me.id(), fileData, fileName);
+        activity.record(me.id(), ActivityService.PEOPLE, "photo-changed", me.id(), "");
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -46,5 +50,6 @@ public class PhotoService {
             throw new Forbidden("Only the account owner or a director can remove a photo");
         }
         repo.deletePhoto(accountId);
+        activity.record(me.id(), ActivityService.PEOPLE, "photo-removed", accountId, "");
     }
 }

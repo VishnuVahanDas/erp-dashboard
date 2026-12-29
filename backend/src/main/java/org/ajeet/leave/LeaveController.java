@@ -137,7 +137,7 @@ class LeaveController {
                 q.put(c, b.get(c).asDouble());
             }
         }
-        leave.setQuotas(q);
+        leave.setQuotas(me, q);
         return Map.of("quotas", leave.quotas());
     }
 }

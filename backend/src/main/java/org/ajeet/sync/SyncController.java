@@ -1,5 +1,6 @@
 package org.ajeet.sync;
 
+import org.ajeet.activity.ActivityService;
 import org.ajeet.auth.AuthService;
 import org.ajeet.web.CurrentAccount;
 import org.ajeet.web.Guard;
@@ -28,9 +29,11 @@ class SyncController {
     private final SyncRepository sync;
     private final JsonMapper json;
     private final String source;
+    private final ActivityService activity;
 
-    SyncController(SyncRepository sync, JsonMapper json, @Value("${spring.datasource.url}") String dbUrl) {
+    SyncController(SyncRepository sync, JsonMapper json, ActivityService activity, @Value("${spring.datasource.url}") String dbUrl) {
         this.sync = sync;
+        this.activity = activity;
         this.json = json;
         this.source = "PostgreSQL (" + dbUrl + ")";
     }
@@ -54,6 +57,8 @@ class SyncController {
                     : "sync agent '" + agent.host() + "' is offline (last seen " + agent.lastSeenSecondsAgo() + "s ago)");
         }
         long id = sync.request("api", since);
+        activity.record(me.id(), ActivityService.SYNC, "requested", null,
+                (since == null ? "new punches" : "punches since " + since) + " · agent " + agent.host());
         long deadline = System.currentTimeMillis() + AGENT_WAIT_MS;
         while (System.currentTimeMillis() < deadline) {
             SyncRepository.RequestState s = sync.state(id);

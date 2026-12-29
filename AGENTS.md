@@ -74,12 +74,16 @@ backend/   Java 25, Spring Boot 4.1 (webmvc, jdbc, actuator), Maven wrapper
                                  (expense_accountants, like the inventory in-charges), not a role, and never pay
                                  a claim that is theirs or pays them; GET ?as=<role> lists what that dashboard
                                  shows (like the bell)
+    activity/Activity{Controller,Service,Repository}  /activity: the directors' activity log (activity_log,
+                                 append-only). Every service write calls ActivityService.record(actor, area,
+                                 action, subject, detail) inside its transaction; never passwords, tokens, what a
+                                 failed sign-in typed, a PAN, objective text or anything from the mailbox
     mail/Mail{Controller,Service,Repository}  /mail/* the mailbox: messages to people picked by name (account
                                  ids) as To / Cc / Bcc; only sender + recipients see a message, Bcc only the
                                  sender (and each Bcc person themselves), MailService.visible; replies join
                                  the thread (thread_id), each person sees only their messages of it; append-
                                  only, read_at per recipient. Replaced issue/ (its tables stay, unused)
-  src/test/java/org/ajeet/       unit tests for the pay, leave, overtime and mail (To / Cc / Bcc) rules, and the inventory seed file
+  src/test/java/org/ajeet/       unit tests for the pay, leave, overtime and mail (To / Cc / Bcc) rules, the inventory seed file and the activity log (ActivityRulesTest, PersonChangesTest: never a PAN)
 tools/parity/  API snapshot + diff, to prove a backend refactor changes no response
 frontend/  React 19 + Vite 6, plain JSX, no router or state library
   src/App.jsx    shell, login, role dashboards, attendance views; on screens up to 900 px (useIsMobile,
@@ -108,6 +112,9 @@ frontend/  React 19 + Vite 6, plain JSX, no router or state library
                  accountants list (director)
   src/mailbox.jsx   Mailbox tab (same on every dashboard): Inbox / Sent as conversations, compose with
                  by-name pickers for To / Cc / Bcc (PeoplePicker over usePeople), Reply / Reply all
+  src/activity.jsx  Activity log tab (directors): GET /api/activity grouped by day, filters, CSV; SAYS maps each
+                 area + action to a sentence (add one with every new action); ChangeHistory shows one list's
+                 changes (in-charges, accountants)
   src/notify.jsx   notifications bell (GET /api/notifications)
   src/install.jsx  "Install app" button (login page + sidebar): the browser's install prompt on Android /
                  desktop, Share -> Add to Home Screen steps on iPhone, File -> Add to Dock on Mac Safari 17+;
@@ -183,9 +190,14 @@ docker-compose.yml  db (postgres:17) + backend + web (nginx), project name pinne
   new endpoint must enforce this scoping on the server, not just in the UI.
   Directors report to nobody: `AuthService` refuses reporting lines for a
   director and clears them when someone becomes one.
-- **Audit trails are append-only.** MBO entries, mail messages and inventory sales are never
+- **Audit trails are append-only.** MBO entries, mail messages, inventory sales and the activity log are never
   edited or deleted (a wrong sale is cancelled with a reason), and leave decisions record who decided and when. Keep it
   that way.
+- **Every change is logged.** A new service method that writes calls
+  `activity.record(...)` in the same transaction (an area from
+  `ActivityService.AREAS`, a short action key), and the action gets a sentence
+  in `SAYS` in `activity.jsx` (an unknown key shows as raw words). Never put a
+  password, token, PAN, mail content or objective text in a detail.
 - **Bcc stays hidden on the server.** `MailService.visible` decides what each
   person sees of a message's recipients; never send the full Bcc list to anyone
   but the sender, and keep its unit test (`MailRulesTest`) passing.

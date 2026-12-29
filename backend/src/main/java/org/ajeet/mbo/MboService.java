@@ -1,5 +1,6 @@
 package org.ajeet.mbo;
 
+import org.ajeet.activity.ActivityService;
 import org.ajeet.auth.AuthService;
 import org.ajeet.web.Forbidden;
 import org.springframework.stereotype.Service;
@@ -61,8 +62,10 @@ public class MboService {
                             long createdAt, long updatedAt, String weekStart, List<Entry> entries) {}
 
     private final MboRepository repo;
+    private final ActivityService activity;
 
-    MboService(MboRepository repo) {
+    MboService(MboRepository repo, ActivityService activity) {
+        this.activity = activity;
         this.repo = repo;
     }
 
@@ -126,6 +129,7 @@ public class MboService {
 
         long id = repo.insertThread(emp, mgr, t, other(side), side);
         repo.addEntry(id, who.id(), side, "proposal", b);
+        activity.record(who.id(), ActivityService.MBO, "started", emp, t); // the title only, never the conversation
         return id;
     }
 
@@ -155,6 +159,11 @@ public class MboService {
         if (repo.answer(threadId, newStatus, newStatus.equals("open") ? other(side) : null, side) == 0)
             throw new IllegalArgumentException("someone else just responded - reload to see it");
         repo.addEntry(threadId, who.id(), side, action, b);
+        activity.record(who.id(), ActivityService.MBO, switch (action) {
+            case "acknowledge" -> "acknowledged";
+            case "deny" -> "denied";
+            default -> "suggested";
+        }, t.employeeId(), t.title());
     }
 
     // --------------------------------------------------------------- helpers

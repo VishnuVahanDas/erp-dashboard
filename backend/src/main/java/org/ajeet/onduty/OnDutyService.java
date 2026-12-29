@@ -1,5 +1,6 @@
 package org.ajeet.onduty;
 
+import org.ajeet.activity.ActivityService;
 import org.ajeet.attendance.AttendanceService;
 import org.ajeet.auth.AuthService;
 import org.ajeet.web.Forbidden;
@@ -66,8 +67,10 @@ public class OnDutyService {
             o.account_id <> ? AND o.account_id IN (SELECT employee_id FROM reporting_lines WHERE manager_id = ?)""";
 
     private final OnDutyRepository repo;
+    private final ActivityService activity;
 
-    OnDutyService(OnDutyRepository repo) {
+    OnDutyService(OnDutyRepository repo, ActivityService activity) {
+        this.activity = activity;
         this.repo = repo;
     }
 
@@ -120,7 +123,10 @@ public class OnDutyService {
             OnDutyRepository.Booked b = clash.get(0);
             throw new IllegalArgumentException("overlaps your " + b.status() + " on-field request for " + range(b.from(), b.to()));
         }
-        return repo.insert(who.id(), from, to, start, end, days, place, purpose);
+        long id = repo.insert(who.id(), from, to, start, end, days, place, purpose);
+        activity.record(who.id(), ActivityService.ON_FIELD, "requested", who.id(),
+                range(from, to) + " · " + start + "–" + end + " · " + place + " · " + purpose);
+        return id;
     }
 
     /** Approve or decline (a reason is required) a pending request. First decision wins. */
@@ -139,6 +145,8 @@ public class OnDutyService {
         if (approve) requireOpenPayroll(LocalDate.parse(r.from()), LocalDate.parse(r.to()));
         if (repo.decide(id, approve ? "approved" : "rejected", who.id(), n) == 0)
             throw new IllegalArgumentException("this request was already decided");
+        activity.record(who.id(), ActivityService.ON_FIELD, approve ? "approved" : "declined", r.accountId(),
+                range(LocalDate.parse(r.from()), LocalDate.parse(r.to())) + " · " + r.place() + (n.isEmpty() ? "" : " · " + n));
     }
 
     /**
@@ -159,6 +167,8 @@ public class OnDutyService {
             throw new IllegalArgumentException("an approved request that has already started can't be withdrawn - ask your manager");
         if (r.status().equals("approved")) requireOpenPayroll(LocalDate.parse(r.from()), LocalDate.parse(r.to()));
         if (repo.cancel(id, who.id()) == 0) throw new IllegalArgumentException("this request was already decided");
+        activity.record(who.id(), ActivityService.ON_FIELD, "cancelled", r.accountId(),
+                range(LocalDate.parse(r.from()), LocalDate.parse(r.to())) + " · " + r.place() + (r.status().equals("approved") ? " · was approved" : ""));
     }
 
     // --------------------------------------------------------------- helpers

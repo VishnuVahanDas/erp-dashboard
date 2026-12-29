@@ -832,6 +832,7 @@ tr.month-row span { font-size: 12px; color: var(--muted); }
 }
 .perf-list li:hover { border-color: var(--line-strong); background: rgba(var(--tint-rgb), 0.03); }
 .perf-list li > span { display: flex; flex-direction: column; min-width: 0; }
+.perf-list li > span.who { flex-direction: row; align-items: center; } /* avatar beside the name (in-charges, accountants) */
 /* the status + buttons column keeps its width, so a long title wraps instead of pushing the buttons out */
 .perf-list li > .leave-act { flex: none; align-items: flex-end; }
 .perf-list li small { font-size: 11px; color: var(--dim); }
@@ -1314,3 +1315,47 @@ button.link.who:hover > span { color: var(--cyan); }
 @media (max-width: 900px) { .sheet.items tr > :first-child { display: none; } .sheet .wide { min-width: 100px; } .sheet .sheet-act { padding: 7px 6px; } .sheet .quick { display: none; } .sheet .row-more { margin-left: 0; } } /* all in "More" */
 .warehouse-pick { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
 .warehouse-pick .field { flex: 1; min-width: 180px; }
+
+/* ---------------------------------------------------------------- activity log (directors) */
+.act-filters .toolbar { margin-top: 12px; }
+.act-filters .toolbar select { width: auto; max-width: 220px; }
+.act-date { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.act-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.act-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px;
+  border: 1px solid var(--line); background: transparent; color: var(--muted); cursor: pointer; font: inherit; font-size: 12px; }
+.act-chip:hover { border-color: var(--line-strong); color: var(--text); }
+.act-chip b { font-family: var(--mono); color: var(--text); font-weight: 600; }
+.act-day + .act-day { margin-top: 18px; }
+.act-day-head { display: flex; align-items: center; gap: 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--muted); padding-bottom: 8px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.act-day-head span { font-family: var(--mono); background: var(--cyan-soft); color: var(--text); border-radius: 999px; padding: 0 8px; font-size: 11px; }
+.act-list { list-style: none; margin: 0; padding: 0; }
+.act-list li { display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-bottom: 1px solid var(--line); min-width: 0; }
+.act-list li:last-child { border-bottom: none; }
+.act-list li.act-warn .act-says { color: var(--red); }
+.act-time { font-size: 12px; color: var(--muted); flex: none; min-width: 42px; }
+.act-body { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.act-says { font-size: 14px; overflow-wrap: anywhere; }
+.act-says b { font-weight: 600; }
+.act-body small { font-size: 12px; color: var(--dim); overflow-wrap: anywhere; margin-top: 2px; }
+.act-tag { flex: none; font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; }
+.act-area { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px;
+  background: rgba(var(--c-rgb, var(--blue-rgb)), .14); color: rgb(var(--c-rgb, var(--blue-rgb))); }
+.act-chip .icon { color: rgb(var(--c-rgb, var(--blue-rgb))); }
+.act-account { --c-rgb: var(--red-rgb); } .act-people { --c-rgb: var(--cyan-rgb); } .act-punch-fix, .act-on-field { --c-rgb: var(--saffron-rgb); }
+.act-leave, .act-overtime { --c-rgb: var(--green-rgb); } .act-mbo, .act-sync { --c-rgb: var(--blue-rgb); }
+.act-payroll, .act-expenses { --c-rgb: var(--green-rgb); } .act-inventory { --c-rgb: var(--saffron-rgb); }
+.act-more { display: flex; justify-content: center; margin-top: 14px; }
+.act-history { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+.act-history summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.act-history .act-list { margin-top: 6px; max-height: 260px; overflow-y: auto; }
+.act-list.compact li { padding: 7px 0; align-items: flex-start; }
+.act-list.compact .act-time { min-width: 140px; }
+.act-list.compact .act-says { font-size: 13px; }
+@media (max-width: 560px) {
+  .act-tag { display: none; }
+  .act-list li { gap: 8px; align-items: flex-start; }
+  .act-list li .avatar { display: none; }
+  .act-filters .toolbar select { max-width: none; flex: 1 1 140px; }
+  .act-list.compact li { flex-direction: column; gap: 2px; }
+}

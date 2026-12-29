@@ -1,5 +1,6 @@
 package org.ajeet.leave;
 
+import org.ajeet.activity.ActivityService;
 import org.ajeet.auth.AuthService;
 import org.ajeet.web.Forbidden;
 import org.springframework.stereotype.Service;
@@ -73,8 +74,10 @@ public class LeaveService {
             %1$s <> ? AND %1$s IN (SELECT employee_id FROM reporting_lines WHERE manager_id = ?)""";
 
     private final LeaveRepository repo;
+    private final ActivityService activity;
 
-    LeaveService(LeaveRepository repo) {
+    LeaveService(LeaveRepository repo, ActivityService activity) {
+        this.activity = activity;
         this.repo = repo;
     }
 
@@ -164,6 +167,20 @@ public class LeaveService {
             if (e.getValue() == null) repo.deletePersonQuota(accountId, e.getKey());
             else repo.upsertPersonQuota(accountId, e.getKey(), e.getValue(), who.id());
         }
+        activity.record(who.id(), ActivityService.LEAVE, "quota-set", accountId, quotas(in));
+    }
+
+    /** "personal 12 · sick company default", for the activity log. */
+    private static String quotas(Map<String, Double> in) {
+        return in.entrySet().stream().sorted(Map.Entry.comparingByKey())
+                .map(e -> e.getKey() + " " + (e.getValue() == null ? "company default" : fmt(e.getValue())))
+                .reduce((a, b) -> a + " · " + b).orElse("nothing");
+    }
+
+    /** "2026-01-05 → 2026-01-07 · personal · 3 day(s)", for the activity log. */
+    private static String what(LeaveRequest r) {
+        return (r.from().equals(r.to()) ? r.from() : r.from() + " → " + r.to()) + " · " + r.category()
+                + (r.halfDay() == null || r.halfDay().isEmpty() ? "" : " (" + r.halfDay() + ")") + " · " + fmt(r.days()) + " day(s)";
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -208,7 +225,9 @@ public class LeaveService {
                     "not enough %s leave: %s day(s) requested, %s of %s left for %d (pending requests count)",
                     category, fmt(days), fmt(Math.max(0, quota - booked)), fmt(quota), from.getYear()));
 
-        return repo.insertRequest(who.id(), category, from, to, half, hours, days, reason);
+        long id = repo.insertRequest(who.id(), category, from, to, half, hours, days, reason);
+        activity.record(who.id(), ActivityService.LEAVE, "requested", who.id(), what(require(id)) + " · " + reason);
+        return id;
     }
 
     /** Approve or reject a pending request. First decision wins. */
@@ -236,6 +255,8 @@ public class LeaveService {
         if (cleanNote.length() > MAX_REASON) throw new IllegalArgumentException("note is too long");
         if (repo.decide(id, approve ? "approved" : "rejected", who.id(), cleanNote) == 0)
             throw new IllegalArgumentException("this request was already decided");
+        activity.record(who.id(), ActivityService.LEAVE, approve ? "approved" : "declined", r.accountId(),
+                what(r) + (cleanNote.isEmpty() ? "" : " · " + cleanNote));
     }
 
     /**
@@ -260,11 +281,13 @@ public class LeaveService {
         }
         if (r.status().equals("approved")) requireOpenPayroll(LocalDate.parse(r.from()), LocalDate.parse(r.to()));
         repo.cancel(id, who.id());
+        activity.record(who.id(), ActivityService.LEAVE, "cancelled", r.accountId(),
+                what(r) + (r.status().equals("approved") ? " · was approved" : ""));
     }
 
     /** Directors set the yearly days per category (whole or half days). */
     @Transactional(rollbackFor = Exception.class)
-    public void setQuotas(Map<String, Double> in) {
+    public void setQuotas(AuthService.Account who, Map<String, Double> in) {
         for (var e : in.entrySet()) {
             if (!CATEGORIES.contains(e.getKey()))
                 throw new IllegalArgumentException("unknown category " + e.getKey());
@@ -273,6 +296,7 @@ public class LeaveService {
                 throw new IllegalArgumentException(e.getKey() + " quota must be 0-365 in steps of 0.5");
         }
         for (var e : in.entrySet()) repo.upsertQuota(e.getKey(), e.getValue());
+        activity.record(who.id(), ActivityService.LEAVE, "company-quota-set", null, quotas(in));
     }
 
     // --------------------------------------------------------------- helpers
