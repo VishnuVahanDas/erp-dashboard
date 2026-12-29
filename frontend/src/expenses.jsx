@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { Avatar, Empty, Icon, Modal, Toasts, call, usePeople } from './ui.jsx';
+import { Avatar, CHANGED, Empty, Icon, Modal, Toasts, call, usePeople } from './ui.jsx';
 import { ChangeHistory } from './activity.jsx';
 
 const EXPENSE_TYPES = [
@@ -334,6 +334,7 @@ function ExpenseSubmitDialog({ me, people, onClose, onDone }) {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.error || `submit failed (${res.status})`);
       }
+      window.dispatchEvent(new Event(CHANGED)); // a multipart upload, outside call()
       onDone('Expense claim submitted · your manager decides next');
     } catch (err) {
       setError(err.message);

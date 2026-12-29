@@ -1,7 +1,11 @@
-/* Notifications bell — everything waiting on you in the role you're viewing as. */
+/*
+ * Notifications — everything waiting on you in the role you're viewing as (GET /api/notifications).
+ * useNotifications loads them for the Shell, which shows them in the bell and counts them per module
+ * (each item names its tab), so the bell and the module badges always agree.
+ */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Icon, call } from './ui.jsx';
+import { CHANGED, Icon, call } from './ui.jsx';
 
 const ago = (ms) => {
   const s = Math.max(0, (Date.now() - ms) / 1000);
@@ -15,10 +19,12 @@ const ICON = {
   expense: 'money', 'expense-decided': 'money', 'expense-receive': 'money', 'expense-pay': 'money', mail: 'mail',
 };
 
-export function NotificationBell({ me, role, onGo }) {
+/**
+ * {count, items} for this role, loaded now, every 30 s, when the tab changes and right after any change made
+ * in the portal (CHANGED), so a decision clears its badge at once. reload: load again now.
+ */
+export function useNotifications(me, role, tab) {
   const [data, setData] = useState({ count: 0, items: [] });
-  const [open, setOpen] = useState(false);
-  const box = useRef(null);
   const load = useCallback(async () => {
     try { setData(await call('GET', `/api/notifications?as=${role}`, null, me.token)); }
     catch { /* the bell stays quiet on errors; each tab shows its own */ }
@@ -26,8 +32,32 @@ export function NotificationBell({ me, role, onGo }) {
   useEffect(() => {
     load();
     const t = setInterval(load, 30000);
-    return () => clearInterval(t);
+    let soon = null;
+    const changed = () => { clearTimeout(soon); soon = setTimeout(load, 300); }; // a burst of changes, one reload
+    window.addEventListener(CHANGED, changed);
+    return () => { clearInterval(t); clearTimeout(soon); window.removeEventListener(CHANGED, changed); };
   }, [load]);
+  useEffect(() => { load(); }, [load, tab]);
+  return { data, reload: load };
+}
+
+/**
+ * Items per dashboard tab, from useNotifications' data: { [tab]: n } for this role's items, plus
+ * other: { [role]: n } for those that belong to another of your dashboards (your own missed punch as a manager).
+ */
+export function countByTab(items, role) {
+  const tabs = {}, other = {};
+  for (const n of items) {
+    if (n.as && n.as !== role) other[n.as] = (other[n.as] || 0) + 1;
+    else tabs[n.tab] = (tabs[n.tab] || 0) + 1;
+  }
+  return { tabs, other };
+}
+
+export function NotificationBell({ data, reload, onGo }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
+  const load = reload;
   useEffect(() => {
     if (!open) return undefined;
     const close = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false); };

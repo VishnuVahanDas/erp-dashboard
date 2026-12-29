@@ -149,8 +149,12 @@ export async function call(method, url, body, token) {
   const res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `${method} ${url} failed (${res.status})`);
+  if (method !== 'GET') window.dispatchEvent(new Event(CHANGED)); // the bell and the module badges reload
   return data;
 }
+
+/** Fired on window after every successful change made through call(), or by hand after another upload. */
+export const CHANGED = 'vyom-changed';
 
 /** Active people ({id, name}, by name) for a "pick a person" list, from GET /api/org-chart (open to everyone signed in). */
 export function usePeople(token) {

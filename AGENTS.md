@@ -115,7 +115,9 @@ frontend/  React 19 + Vite 6, plain JSX, no router or state library
   src/activity.jsx  Activity log tab (directors): GET /api/activity grouped by day, filters, CSV; SAYS maps each
                  area + action to a sentence (add one with every new action); ChangeHistory shows one list's
                  changes (in-charges, accountants)
-  src/notify.jsx   notifications bell (GET /api/notifications)
+  src/notify.jsx   notifications (GET /api/notifications): useNotifications loads them in the Shell (every 30 s, on a
+                 tab change and right after any change: call() fires CHANGED); the bell shows them and countByTab
+                 gives every module badge (and the role switch's), so badges and bell always agree
   src/install.jsx  "Install app" button (login page + sidebar): the browser's install prompt on Android /
                  desktop, Share -> Add to Home Screen steps on iPhone, File -> Add to Dock on Mac Safari 17+;
                  hidden when running installed
@@ -210,8 +212,10 @@ docker-compose.yml  db (postgres:17) + backend + web (nginx), project name pinne
   into the panel instead of covering the screen.
 - **Every tab in OpsView needs a `titles` entry** (`titles[tab][0]` renders the
   header): a tab without one throws and blanks the whole manager / director
-  dashboard. A new module's tab also gets its waiting count (`count`) and bell
-  items in `NotificationController`, like leave and expenses.
+  dashboard. A new module's tab also gets bell items in `NotificationController`
+  (with that tab), like leave and expenses. Module badges are
+  the bell's items counted by their `tab` (only the Mailbox keeps its own unread
+  count), so a waiting item needs a bell item with the right tab to show a badge.
 - **Every tab key is also listed in `OPS_TABS` / `EMPLOYEE_TABS`** (App.jsx):
   `useSavedTab` keeps the open tab in sessionStorage so a refresh comes back to
   it, and only restores keys from those lists (a missing one falls back to the

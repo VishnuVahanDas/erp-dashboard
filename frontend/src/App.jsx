@@ -4,13 +4,13 @@ import {
   minutesBetween, roster, ThemeToggle, todayStr,
 } from './ui.jsx';
 import { DashboardLeave, EmployeeLeave, LeaveBalance, OpsLeave, makeBalanceOf } from './leave.jsx';
-import { EmployeeMbo, OpsMbo, myTurn } from './mbo.jsx';
+import { EmployeeMbo, OpsMbo } from './mbo.jsx';
 import { EmployeePayslips, OpsPayroll } from './payroll.jsx';
 import { PersonDialog, TeamsView } from './team.jsx';
 import { MyPunchFixes, PunchFixQueue } from './punchfix.jsx';
-import { MyOnField, OnFieldHistory, OnFieldQueue, onFieldFor, pendingOnField } from './onduty.jsx';
+import { MyOnField, OnFieldHistory, OnFieldQueue, onFieldFor } from './onduty.jsx';
 import { PeopleCalendar, WorkCalendar } from './calendar.jsx';
-import { NotificationBell } from './notify.jsx';
+import { NotificationBell, countByTab, useNotifications } from './notify.jsx';
 import { EmployeeInventory, OpsInventory } from './inventory.jsx';
 import { OrgChart } from './orgchart.jsx';
 import { ActivityLog } from './activity.jsx';
@@ -74,7 +74,7 @@ function Clock() {
 
 
 
-function RoleSwitch({ roles, role, onSwitch }) {
+function RoleSwitch({ roles, role, onSwitch, counts = {} }) {
   const dashboards = ROLE_ORDER.filter((r) => roles.includes(r));
   if (dashboards.length < 2) return null;
   return (
@@ -83,6 +83,7 @@ function RoleSwitch({ roles, role, onSwitch }) {
         <button key={r} role="tab" aria-selected={r === role} className={r === role ? 'active' : ''}
                 title={`Switch to ${ROLE_META[r].label} dashboard`} onClick={() => onSwitch(r)}>
           <Icon name={ROLE_META[r].icon} size={15} /><span>{ROLE_META[r].label}</span>
+          {r !== role && counts[r] ? <em className="nav-count" title={`${counts[r]} waiting on your ${ROLE_META[r].label} dashboard`}>{counts[r]}</em> : null}
         </button>
       ))}
     </div>
@@ -117,10 +118,15 @@ function Shell({ me, ctx, nav, tab, setTab, title, subtitle, actions, children }
     document.body.style.overflow = 'hidden';
     return () => { window.removeEventListener('keydown', esc); document.body.style.overflow = overflow; };
   }, [menuOpen]);
+  // The badges count the bell's items per module (each names its tab), so the two always agree. The mailbox
+  // keeps its own exact unread count (the bell lists only the newest unread messages).
+  const notes = useNotifications(me, ctx.role, tab);
+  const counts = countByTab(notes.data.items, ctx.role);
+  nav = nav.map((n) => (n.key === 'mailbox' ? n : { ...n, count: counts.tabs[n.key] || 0 }));
   const waiting = nav.some((n) => n.count);
   // One bell and one profile menu at a time: in the top bar on a phone, in the page header on a computer.
   const bell = (
-    <NotificationBell me={me} role={ctx.role}
+    <NotificationBell data={notes.data} reload={notes.reload}
                       onGo={(t, as) => (as && as !== ctx.role ? ctx.switchRole(as, t) : setTab(t))} />
   );
   const profile = (
@@ -146,7 +152,7 @@ function Shell({ me, ctx, nav, tab, setTab, title, subtitle, actions, children }
             <span>Drones ERP</span>
           </div>
         </div>
-        <RoleSwitch roles={me.roles} role={ctx.role} onSwitch={(r) => { setNavOpen(false); ctx.switchRole(r); }} />
+        <RoleSwitch roles={me.roles} role={ctx.role} counts={counts.other} onSwitch={(r) => { setNavOpen(false); ctx.switchRole(r); }} />
         <nav className="side-nav" id="side-nav" aria-label="Modules" {...(mobile && !menuOpen ? { inert: '' } : {})}>
           {mobile && (
             <div className="drawer-head">
@@ -388,7 +394,6 @@ function EmployeeView({ me, ctx }) {
     const t = setInterval(() => { load(); loadMbo(); loadMail(); }, 30000); // live-ish updates
     return () => clearInterval(t);
   }, [load, loadMbo, loadMail]);
-  const mboWaiting = mbos.filter((t) => t.status === 'open' && t.waitingOn === 'employee').length;
 
   const days = useMemo(() => groupByDay(punches), [punches]);
   const today = days[todayStr()] || [];
@@ -415,7 +420,7 @@ function EmployeeView({ me, ctx }) {
              { key: 'home', label: 'My dashboard', icon: 'radar' },
              { key: 'log', label: 'Punch history', icon: 'log' },
              { key: 'leave', label: 'Leave', icon: 'calendar' },
-             { key: 'mbo', label: 'Objectives', icon: 'chat', count: mboWaiting },
+             { key: 'mbo', label: 'Objectives', icon: 'chat' },
              { key: 'payslips', label: 'Payslips', icon: 'money' },
              { key: 'inventory', label: 'Inventory', icon: 'box' },
              { key: 'expenses', label: 'Expenses', icon: 'money' },
@@ -938,33 +943,25 @@ function OpsView({ me, ctx, scope }) {
     org: ['Org chart', 'Who reports to whom'],
     activity: ['Activity log', 'Who did what, and when · every module'],
   };
-  const mboWaiting = mbos.filter((t) => myTurn(t, me)).length;
-  const pendingLeave = leaves.filter((r) => r.status === 'pending' && r.accountId !== me.id).length;
-  // badges: claims awaiting this person's decision, unread mail (refreshed when the tab changes)
-  const [waiting, setWaiting] = useState({ expenses: 0, mail: 0 });
-  const setMailUnread = useCallback((n) => setWaiting((w) => (w.mail === n ? w : { ...w, mail: n })), []);
+  // the Mailbox badge: the exact unread count (refreshed when the tab changes); the other badges come from the bell
+  const [mailUnread, setMailUnread] = useState(0);
   useEffect(() => {
-    Promise.all([call('GET', `/api/expenses?as=${scope}`, null, me.token), call('GET', '/api/mail/unread', null, me.token)])
-      .then(([e, m]) => setWaiting({
-        expenses: (e.expenses || []).filter((r) => r.status === 'pending' && r.accountId !== me.id).length,
-        mail: m.unread || 0,
-      }))
-      .catch(() => {});
-  }, [me.token, me.id, scope, tab]);
+    call('GET', '/api/mail/unread', null, me.token).then((m) => setMailUnread(m.unread || 0)).catch(() => {});
+  }, [me.token, tab]);
 
   return (
     <Shell me={me} ctx={ctx} tab={tab} setTab={setTab}
            title={titles[tab][0]} subtitle={titles[tab][1]}
            nav={[
              { key: 'today', label: isDirector ? 'Dashboard' : 'Team today', icon: 'radar' },
-             { key: 'all', label: isDirector ? 'Punch history' : 'Team punches', icon: 'log', count: pendingOnField(onDuty, me) },
-             { key: 'people', label: peopleLabel, icon: 'crew', count: isDirector ? 0 : headcount },
-             { key: 'leave', label: 'Leave requests', icon: 'calendar', count: pendingLeave },
-             { key: 'mbo', label: 'Objectives', icon: 'chat', count: mboWaiting },
+             { key: 'all', label: isDirector ? 'Punch history' : 'Team punches', icon: 'log' },
+             { key: 'people', label: peopleLabel, icon: 'crew' },
+             { key: 'leave', label: 'Leave requests', icon: 'calendar' },
+             { key: 'mbo', label: 'Objectives', icon: 'chat' },
              { key: 'payroll', label: 'Payroll', icon: 'money' },
              { key: 'inventory', label: 'Inventory', icon: 'box' },
-             { key: 'expenses', label: 'Expenses', icon: 'money', count: waiting.expenses },
-             { key: 'mailbox', label: 'Mailbox', icon: 'mail', count: waiting.mail },
+             { key: 'expenses', label: 'Expenses', icon: 'money' },
+             { key: 'mailbox', label: 'Mailbox', icon: 'mail', count: mailUnread },
              { key: 'org', label: 'Org chart', icon: 'org' },
              ...(isDirector ? [{ key: 'activity', label: 'Activity log', icon: 'activity' }] : []),
            ]}
