@@ -13,6 +13,7 @@ import { PeopleCalendar, WorkCalendar } from './calendar.jsx';
 import { NotificationBell } from './notify.jsx';
 import { EmployeeInventory, OpsInventory } from './inventory.jsx';
 import { OrgChart } from './orgchart.jsx';
+import { ActivityLog } from './activity.jsx';
 import { ExpensesTab } from './expenses.jsx';
 import { Mailbox } from './mailbox.jsx';
 import { PhotoUpload, ProfileMenu } from './profile.jsx';
@@ -39,6 +40,7 @@ const store = {
    a refresh comes back to it, a new tab or a new sign-in starts on the first module. */
 const EMPLOYEE_TABS = ['home', 'log', 'leave', 'mbo', 'payslips', 'inventory', 'expenses', 'mailbox', 'org'];
 const OPS_TABS = ['today', 'all', 'people', 'leave', 'mbo', 'payroll', 'inventory', 'expenses', 'mailbox', 'org'];
+const DIRECTOR_TABS = [...OPS_TABS, 'activity']; // the Activity log is the director's only
 function useSavedTab(me, role, tabs, startTab) {
   const key = `vyom_tab_${me.id}_${role}`;
   const [tab, setTab] = useState(() => {
@@ -814,7 +816,7 @@ function PasswordDialog({ me, onClose }) {
  */
 function OpsView({ me, ctx, scope }) {
   const isDirector = scope === 'director';
-  const [tab, setTab] = useSavedTab(me, scope, OPS_TABS, ctx.startTab);
+  const [tab, setTab] = useSavedTab(me, scope, isDirector ? DIRECTOR_TABS : OPS_TABS, ctx.startTab);
   const [today, setToday] = useState([]);
   const [all, setAll] = useState([]);
   const [people, setPeople] = useState([]);
@@ -934,6 +936,7 @@ function OpsView({ me, ctx, scope }) {
     expenses: ['Expenses', isDirector ? 'Everyone · approve, then an accountant pays' : 'Your team · approve, then an accountant pays'],
     mailbox: ['Mailbox', 'Messages · To, Cc & Bcc by name'],
     org: ['Org chart', 'Who reports to whom'],
+    activity: ['Activity log', 'Who did what, and when · every module'],
   };
   const mboWaiting = mbos.filter((t) => myTurn(t, me)).length;
   const pendingLeave = leaves.filter((r) => r.status === 'pending' && r.accountId !== me.id).length;
@@ -963,6 +966,7 @@ function OpsView({ me, ctx, scope }) {
              { key: 'expenses', label: 'Expenses', icon: 'money', count: waiting.expenses },
              { key: 'mailbox', label: 'Mailbox', icon: 'mail', count: waiting.mail },
              { key: 'org', label: 'Org chart', icon: 'org' },
+             ...(isDirector ? [{ key: 'activity', label: 'Activity log', icon: 'activity' }] : []),
            ]}
            actions={isDirector ? <>
              <AgentChip agent={agent} />
@@ -1124,6 +1128,7 @@ function OpsView({ me, ctx, scope }) {
       {tab === 'expenses' && <ExpensesTab me={me} scope={scope} people={people} />}
       {tab === 'mailbox' && <Mailbox me={me} onUnread={setMailUnread} />}
       {tab === 'org' && <OrgChart me={me} isDirector={isDirector} />}
+      {tab === 'activity' && isDirector && <ActivityLog me={me} people={people} />}
 
       {editing && (
         <PersonForm me={me} isDirector={isDirector} person={editing === 'new' ? null : editing}

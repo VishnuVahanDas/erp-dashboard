@@ -153,7 +153,7 @@ class ExpenseController {
     @DeleteMapping("/accountants/{id:\\d+}")
     Map<String, Boolean> removeAccountant(@CurrentAccount AuthService.Account me, @PathVariable String id) {
         Guard.requireRole(me, AuthService.DIRECTOR);
-        service.removeAccountant(Long.parseLong(id));
+        service.removeAccountant(me, Long.parseLong(id));
         return Map.of("ok", true);
     }
 }

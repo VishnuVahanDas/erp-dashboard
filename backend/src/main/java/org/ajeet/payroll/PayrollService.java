@@ -1,5 +1,6 @@
 package org.ajeet.payroll;
 
+import org.ajeet.activity.ActivityService;
 import org.ajeet.auth.AuthService;
 import org.ajeet.web.Forbidden;
 import org.springframework.stereotype.Service;
@@ -104,8 +105,10 @@ public class PayrollService {
      * those read as 0, as the old Jackson 2 reader did (Jackson 3 would refuse a missing number).
      */
     private final JsonMapper daysJson;
+    private final ActivityService activity;
 
-    PayrollService(PayrollRepository repo, JsonMapper json) {
+    PayrollService(PayrollRepository repo, JsonMapper json, ActivityService activity) {
+        this.activity = activity;
         this.repo = repo;
         this.daysJson = json.rebuild().disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES).build();
     }
@@ -156,6 +159,8 @@ public class PayrollService {
         // ... and it replaces any proposal still waiting
         repo.replacePendingProposals(in.accountId(), who.id(),
                 who.name() == null || who.name().isBlank() ? who.email() : who.name(), id);
+        activity.record(who.id(), ActivityService.PAYROLL, "salary-set", in.accountId(), "from " + from + " · gross "
+                + PayrollRules.round2(basic + in.hra() + in.otherAllowance()) + " a month");
         return new Saved(id, "approved");
     }
 
@@ -169,6 +174,8 @@ public class PayrollService {
         repo.lockPerson(accountId);
         if (repo.decideSalary(id, approve ? "approved" : "rejected", who.id(), n) == 0)
             throw new IllegalArgumentException("this proposal was already decided or doesn't exist");
+        activity.record(who.id(), ActivityService.PAYROLL, approve ? "salary-approved" : "salary-declined", accountId,
+                "proposal #" + id + (n.isEmpty() ? "" : " · " + n));
     }
 
     // ------------------------------------------------------ recommendations
@@ -196,7 +203,10 @@ public class PayrollService {
             throw new IllegalArgumentException("a salary proposal for this person is already waiting for a director");
         if (repo.hasPendingRecommendation(accountId))
             throw new IllegalArgumentException("this person is already recommended - waiting for a director");
-        return repo.insertRecommendation(accountId, who.id(), start, n);
+        long id = repo.insertRecommendation(accountId, who.id(), start, n);
+        activity.record(who.id(), ActivityService.PAYROLL, "recommended", accountId,
+                (start == null ? "" : "from " + start) + (n.isEmpty() ? "" : (start == null ? "" : " · ") + n));
+        return id;
     }
 
     /** Director declines a pending recommendation, with a reason the manager sees. */
@@ -209,6 +219,7 @@ public class PayrollService {
         repo.lockPerson(accountId);
         if (repo.declineRecommendation(id, who.id(), n) == 0)
             throw new IllegalArgumentException("this recommendation was already decided or doesn't exist");
+        activity.record(who.id(), ActivityService.PAYROLL, "recommendation-declined", accountId, n);
     }
 
     // ------------------------------------------------------------- holidays
@@ -217,16 +228,21 @@ public class PayrollService {
         return repo.holidays();
     }
 
-    public void addHoliday(String day, String name) {
+    @Transactional(rollbackFor = Exception.class)
+    public void addHoliday(AuthService.Account who, String day, String name) {
         LocalDate d = date(day, "date");
         String n = name == null ? "" : name.trim();
         if (n.isEmpty()) throw new IllegalArgumentException("give the holiday a name");
         if (n.length() > 100) throw new IllegalArgumentException("name is too long");
         repo.upsertHoliday(d, n);
+        activity.record(who.id(), ActivityService.PAYROLL, "holiday-added", null, d + " · " + n);
     }
 
-    public void removeHoliday(String day) {
-        repo.deleteHoliday(date(day, "date"));
+    @Transactional(rollbackFor = Exception.class)
+    public void removeHoliday(AuthService.Account who, String day) {
+        LocalDate d = date(day, "date");
+        repo.deleteHoliday(d);
+        activity.record(who.id(), ActivityService.PAYROLL, "holiday-removed", null, d.toString());
     }
 
     // ----------------------------------------------------------------- runs
@@ -294,7 +310,7 @@ public class PayrollService {
      * Corrections already entered are kept.
      */
     @Transactional(rollbackFor = Exception.class)
-    public int generate(YearMonth ym) {
+    public int generate(AuthService.Account who, YearMonth ym) {
         LocalDate first = ym.atDay(1), last = ym.atEndOfMonth();
         LocalDate yesterday = repo.today().minusDays(1);
         LocalDate countUntil = last.isBefore(yesterday) ? last : yesterday;
@@ -323,12 +339,13 @@ public class PayrollService {
                     daysJson.writeValueAsString(c.days()));
             n++;
         }
+        activity.record(who.id(), ActivityService.PAYROLL, "generated", null, ym + " · " + n + " people");
         return n;
     }
 
     /** Director's +/- missed-hours correction on a draft line; recomputes cut and net (overtime stays). */
     @Transactional(rollbackFor = Exception.class)
-    public void correct(YearMonth ym, long accountId, double hours, String note) {
+    public void correct(AuthService.Account who, YearMonth ym, long accountId, double hours, String note) {
         repo.lockMonth(ym);
         requireStatus(ym, "draft", "corrected");
         if (Math.abs(hours) > 300 || hours * 2 != Math.floor(hours * 2))
@@ -337,17 +354,21 @@ public class PayrollService {
         if (hours != 0 && n.isEmpty()) throw new IllegalArgumentException("say why the hours are corrected");
         if (n.length() > MAX_NOTE) throw new IllegalArgumentException("note is too long");
         if (repo.correct(ym, accountId, hours, n) == 0) throw new IllegalArgumentException("no payroll line for that person");
+        activity.record(who.id(), ActivityService.PAYROLL, "hours-corrected", accountId,
+                ym + " · " + (hours > 0 ? "+" : "") + hours + " h" + (n.isEmpty() ? "" : " · " + n));
     }
 
     /** Director adds bonus, PF, and miscellaneous deductions to a draft payslip line. */
     @Transactional(rollbackFor = Exception.class)
-    public void addDeductions(YearMonth ym, long accountId, double bonus, double pf, double miscellaneous) {
+    public void addDeductions(AuthService.Account who, YearMonth ym, long accountId, double bonus, double pf, double miscellaneous) {
         repo.lockMonth(ym);
         requireStatus(ym, "draft", "deductions updated");
         if (bonus < 0 || pf < 0 || miscellaneous < 0)
             throw new IllegalArgumentException("bonus, pf, and miscellaneous must be non-negative");
         if (repo.addDeductions(ym, accountId, bonus, pf, miscellaneous) == 0)
             throw new IllegalArgumentException("no payroll line for that person");
+        activity.record(who.id(), ActivityService.PAYROLL, "deductions-set", accountId,
+                ym + " · bonus " + bonus + " · PF " + pf + " · miscellaneous " + miscellaneous);
     }
 
     /** What blocks or warns before finalizing the month, plus its history (director). */
@@ -376,6 +397,7 @@ public class PayrollService {
                     + describeChanged(changed) + ") - regenerate " + ym + " first");
         repo.finalizeRun(ym, who.id());
         repo.addEvent(ym, "finalized", who.id(), "");
+        activity.record(who.id(), ActivityService.PAYROLL, "finalized", null, ym.toString());
     }
 
     /**
@@ -397,6 +419,7 @@ public class PayrollService {
         if (!s.equals("finalized")) throw new IllegalArgumentException(ym + " is " + s + " - only a finalized month can be reopened");
         repo.reopen(ym);
         repo.addEvent(ym, "reopened", who.id(), r);
+        activity.record(who.id(), ActivityService.PAYROLL, "reopened", null, ym + " · " + r);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -406,6 +429,7 @@ public class PayrollService {
         LocalDate d = paidOn == null || paidOn.isBlank() ? repo.today() : date(paidOn, "paid on");
         repo.markPaid(ym, d);
         repo.addEvent(ym, "paid", who.id(), "paid on " + d);
+        activity.record(who.id(), ActivityService.PAYROLL, "paid", null, ym + " · paid on " + d);
     }
 
     private static final Map<String, String[]> KIND_WORDS = Map.of(

@@ -1,5 +1,6 @@
 package org.ajeet.expense;
 
+import org.ajeet.activity.ActivityService;
 import org.ajeet.auth.AuthService;
 import org.ajeet.web.Forbidden;
 import org.springframework.stereotype.Service;
@@ -35,8 +36,10 @@ public class ExpenseService {
     private static final long MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
 
     private final ExpenseRepository repo;
+    private final ActivityService activity;
 
-    ExpenseService(ExpenseRepository repo) {
+    ExpenseService(ExpenseRepository repo, ActivityService activity) {
+        this.activity = activity;
         this.repo = repo;
     }
 
@@ -136,8 +139,15 @@ public class ExpenseService {
             String fileName = input.fileName() != null ? input.fileName() : "receipt";
             repo.addAttachment(id, fileName, input.attachment());
         }
-
+        ExpenseRequest c = require(id);
+        activity.record(who.id(), ActivityService.EXPENSES, "claimed", who.id(),
+                what(c) + (c.receiverId() == who.id() ? "" : " · paid to " + c.receiverName()));
         return id;
+    }
+
+    /** "#12 · 1500 · Travel", for the activity log. */
+    private static String what(ExpenseRequest r) {
+        return "#" + r.id() + " · " + r.amount().toPlainString() + " · " + r.type();
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -153,6 +163,7 @@ public class ExpenseService {
             throw new IllegalArgumentException("this claim was already decided");
 
         repo.markForAccountsReview(id);
+        activity.record(who.id(), ActivityService.EXPENSES, "approved", r.accountId(), what(r) + (note == null || note.isBlank() ? "" : " · " + note.strip()));
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -166,6 +177,7 @@ public class ExpenseService {
         int updated = repo.reject(id, who.id(), note != null ? note : "");
         if (updated == 0)
             throw new IllegalArgumentException("this claim was already decided");
+        activity.record(who.id(), ActivityService.EXPENSES, "declined", r.accountId(), what(r) + (note == null || note.isBlank() ? "" : " · " + note.strip()));
     }
 
     /** An accountant pays an approved claim (the receiver confirms next) or declines it with a reason. */
@@ -183,6 +195,8 @@ public class ExpenseService {
 
         if (repo.markPaid(id, who.id(), paidStatus, note == null ? "" : note.strip()) == 0)
             throw new IllegalArgumentException("this claim was already decided");
+        activity.record(who.id(), ActivityService.EXPENSES, paidStatus.equals("paid") ? "paid" : "not-paid", r.accountId(),
+                what(r) + (note == null || note.isBlank() ? "" : " · " + note.strip()));
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -199,17 +213,19 @@ public class ExpenseService {
         int updated = repo.confirmReceipt(id, who.id(), receiptStatus);
         if (updated == 0)
             throw new IllegalArgumentException("this claim cannot be confirmed");
+        activity.record(who.id(), ActivityService.EXPENSES, receiptStatus.equals("received") ? "money-received" : "money-not-received", r.accountId(), what(r));
     }
 
     // ------------------------------------------------------- the director
 
     public void addAccountant(AuthService.Account who, long accountId) {
         if (!repo.activeAccount(accountId)) throw new IllegalArgumentException("pick an active person");
-        repo.addAccountant(accountId, who.id());
+        if (repo.addAccountant(accountId, who.id()) > 0) activity.record(who.id(), ActivityService.EXPENSES, "accountant-added", accountId, "");
     }
 
-    public void removeAccountant(long accountId) {
+    public void removeAccountant(AuthService.Account who, long accountId) {
         if (repo.removeAccountant(accountId) == 0) throw new IllegalArgumentException("this person isn't an accountant");
+        activity.record(who.id(), ActivityService.EXPENSES, "accountant-removed", accountId, "");
     }
 
     // ----------------------------------------------------------------- helpers

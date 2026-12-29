@@ -113,14 +113,14 @@ class PayrollController {
                                                          @RequestBody(required = false) byte[] raw) {
         Guard.requireRole(me, AuthService.DIRECTOR);
         JsonNode b = json.read(raw);
-        payroll.addHoliday(b.path("day").asString(""), b.path("name").asString(""));
+        payroll.addHoliday(me, b.path("day").asString(""), b.path("name").asString(""));
         return Map.of("holidays", payroll.holidays());
     }
 
     @DeleteMapping("/holidays/{day:\\d{4}-\\d{2}-\\d{2}}")
     Map<String, List<PayrollService.Holiday>> removeHoliday(@CurrentAccount AuthService.Account me, @PathVariable String day) {
         Guard.requireRole(me, AuthService.DIRECTOR);
-        payroll.removeHoliday(day);
+        payroll.removeHoliday(me, day);
         return Map.of("holidays", payroll.holidays());
     }
 
@@ -163,7 +163,7 @@ class PayrollController {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);
         switch (action) {
-            case "generate" -> out.put("people", payroll.generate(ym));
+            case "generate" -> out.put("people", payroll.generate(me, ym));
             case "finalize" -> payroll.finalizeRun(me, ym);
             case "reopen" -> payroll.reopen(me, ym, b.path("reason").asString(""));
             default -> payroll.markPaid(me, ym, b.path("paidOn").asString(""));
@@ -179,7 +179,7 @@ class PayrollController {
         YearMonth ym = PayrollService.month(month);
         long accountId = Long.parseLong(id);
         JsonNode b = json.read(raw);
-        payroll.correct(ym, accountId, number(b, "hours"), b.path("note").asString(""));
+        payroll.correct(me, ym, accountId, number(b, "hours"), b.path("note").asString(""));
         return Map.of("ok", true);
     }
 
@@ -191,7 +191,7 @@ class PayrollController {
         YearMonth ym = PayrollService.month(month);
         long accountId = Long.parseLong(id);
         JsonNode b = json.read(raw);
-        payroll.addDeductions(ym, accountId, number(b, "bonus"), number(b, "pf"), number(b, "miscellaneous"));
+        payroll.addDeductions(me, ym, accountId, number(b, "bonus"), number(b, "pf"), number(b, "miscellaneous"));
         return Map.of("ok", true);
     }
 

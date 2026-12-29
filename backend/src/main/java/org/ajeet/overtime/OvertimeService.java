@@ -1,5 +1,6 @@
 package org.ajeet.overtime;
 
+import org.ajeet.activity.ActivityService;
 import org.ajeet.auth.AuthService;
 import org.ajeet.web.Forbidden;
 import org.springframework.dao.DuplicateKeyException;
@@ -65,8 +66,10 @@ public class OvertimeService {
     }
 
     private final OvertimeRepository repo;
+    private final ActivityService activity;
 
-    OvertimeService(OvertimeRepository repo) {
+    OvertimeService(OvertimeRepository repo, ActivityService activity) {
+        this.activity = activity;
         this.repo = repo;
     }
 
@@ -130,7 +133,9 @@ public class OvertimeService {
         String r = note(reason, "reason");
         requireOpenMonth(d);
         Span s = requireOvertime(who.id(), d);
-        return insert(who.id(), d, s, r, "pending", who.id(), null, "");
+        long id = insert(who.id(), d, s, r, "pending", who.id(), null, "");
+        activity.record(who.id(), ActivityService.OVERTIME, "requested", who.id(), d + " · " + r);
+        return id;
     }
 
     /** The employee withdraws their own pending claim. */
@@ -138,6 +143,7 @@ public class OvertimeService {
         Claim c = require(id);
         if (c.accountId() != who.id()) throw new Forbidden("you can only withdraw your own claim");
         if (repo.cancel(id, who.id()) == 0) throw new IllegalArgumentException("this claim isn't pending any more");
+        activity.record(who.id(), ActivityService.OVERTIME, "cancelled", who.id(), c.day());
     }
 
     /**
@@ -156,12 +162,15 @@ public class OvertimeService {
         requireOpenMonth(d);
         if (!approve) {
             if (repo.reject(id, who.id(), n) == 0) throw new IllegalArgumentException("this claim was already decided");
+            activity.record(who.id(), ActivityService.OVERTIME, "declined", c.accountId(), c.day() + " · " + n);
             return;
         }
         Span s = requireOvertime(c.accountId(), d);
         int ot = s.minutes() - OT_START_MIN;
         if (repo.approve(id, who.id(), n, s, ot, otDays(ot)) == 0)
             throw new IllegalArgumentException("this claim was already decided");
+        activity.record(who.id(), ActivityService.OVERTIME, "approved", c.accountId(),
+                c.day() + " · " + otDays(ot) + " day(s)" + (n.isEmpty() ? "" : " · " + n));
     }
 
     /** A director or the person's manager approves a day without waiting for a claim. */
@@ -175,7 +184,11 @@ public class OvertimeService {
         String n = note(note, "note");
         requireOpenMonth(d);
         Span s = requireOvertime(accountId, d);
-        return insert(accountId, d, s, "", "approved", who.id(), who.id(), n);
+        long id = insert(accountId, d, s, "", "approved", who.id(), who.id(), n);
+        int ot = s.minutes() - OT_START_MIN;
+        activity.record(who.id(), ActivityService.OVERTIME, "granted", accountId,
+                d + " · " + otDays(ot) + " day(s)" + (n.isEmpty() ? "" : " · " + n));
+        return id;
     }
 
     // --------------------------------------------------------------- helpers

@@ -83,8 +83,9 @@ class ExpenseRepository {
                 .list();
     }
 
-    void addAccountant(long accountId, long by) {
-        db.sql("INSERT INTO expense_accountants (account_id, added_by) VALUES (?, ?) ON CONFLICT DO NOTHING")
+    /** 0 = they already were one. */
+    int addAccountant(long accountId, long by) {
+        return db.sql("INSERT INTO expense_accountants (account_id, added_by) VALUES (?, ?) ON CONFLICT DO NOTHING")
                 .params(accountId, by).update();
     }
 

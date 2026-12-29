@@ -74,7 +74,7 @@ class PeopleController {
                                 @RequestBody(required = false) byte[] raw) {
         Guard.requireRole(me, AuthService.DIRECTOR);
         long personId = Long.parseLong(id);
-        auth.updatePerson(personId, personInput(json.read(raw), false));
+        auth.updatePerson(me, personId, personInput(json.read(raw), false));
         return Map.of("ok", true);
     }
 
@@ -84,7 +84,7 @@ class PeopleController {
                                        @RequestBody(required = false) byte[] raw) {
         Guard.requireRole(me, AuthService.DIRECTOR);
         long personId = Long.parseLong(id);
-        auth.resetPassword(personId, json.read(raw).path("password").asString(""));
+        auth.resetPassword(me, personId, json.read(raw).path("password").asString(""));
         return Map.of("ok", true);
     }
 

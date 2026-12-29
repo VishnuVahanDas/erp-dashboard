@@ -1,5 +1,6 @@
 package org.ajeet.auth;
 
+import org.ajeet.activity.ActivityService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -89,12 +90,14 @@ public class AuthService {
     }
 
     private final AuthRepository repo;
+    private final ActivityService activity;
     private final SecureRandom random = new SecureRandom();
 
     /** Seeds the first director from ADMIN_EMAIL / ADMIN_PASSWORD, as Main always did at startup. */
-    AuthService(AuthRepository repo, PlatformTransactionManager txManager,
+    AuthService(AuthRepository repo, ActivityService activity, PlatformTransactionManager txManager,
                 @Value("${ADMIN_EMAIL:}") String adminEmail, @Value("${ADMIN_PASSWORD:}") String adminPassword) {
         this.repo = repo;
+        this.activity = activity;
         if (!adminEmail.isBlank()) {
             new TransactionTemplate(txManager).executeWithoutResult(s -> seedDirector(adminEmail, adminPassword));
             System.out.println("Director account ready: " + adminEmail);
@@ -108,11 +111,18 @@ public class AuthService {
     /** Checks credentials; returns the active account or throws AuthException. */
     public Account verify(String email, String password) {
         AuthRepository.PasswordRow row = repo.passwordByEmail(normalize(email));
-        if (row == null || !verifyPassword(password, row.hash()))
+        // a failed try is logged only against a real account, and never with what was typed
+        if (row == null) throw new AuthException("invalid email or password");
+        if (!verifyPassword(password, row.hash())) {
+            activity.record(null, ActivityService.ACCOUNT, "sign-in-failed", row.id(), "wrong password");
             throw new AuthException("invalid email or password");
+        }
         Account acct = account(row.id());
-        if (!"active".equals(acct.status()))
+        if (!"active".equals(acct.status())) {
+            activity.record(null, ActivityService.ACCOUNT, "sign-in-failed", acct.id(), "the account is disabled");
             throw new AuthException("this account is disabled - contact a director");
+        }
+        activity.record(acct.id(), ActivityService.ACCOUNT, "signed-in", acct.id(), "");
         return acct;
     }
 
@@ -122,6 +132,7 @@ public class AuthService {
         if (row == null || !verifyPassword(current, row.hash()))
             throw new AuthException("current password is incorrect");
         setPassword(accountId, next);
+        activity.record(accountId, ActivityService.ACCOUNT, "password-changed", accountId, "their own");
     }
 
     // ---------------------------------------------------------------- session
@@ -145,7 +156,9 @@ public class AuthService {
     }
 
     public void logout(String token) {
+        Account who = resolve(token);
         repo.deleteSession(token);
+        if (who != null) activity.record(who.id(), ActivityService.ACCOUNT, "signed-out", who.id(), "");
     }
 
     // ----------------------------------------------------------------- people
@@ -229,14 +242,19 @@ public class AuthService {
         checkEnrollFree(in.enrollNumber(), id);
         writeRoles(id, roles);
         writeReporting(id, in.reportsTo());
+        activity.record(creator.id(), ActivityService.PEOPLE, "person-added", id,
+                String.join(", ", roles) + (designation.isEmpty() ? "" : " · " + designation)
+                        + (in.enrollNumber() == null ? "" : " · device user #" + in.enrollNumber()));
         return id;
     }
 
     /** Director-only edit: email, name, employee ID, PAN, designation, device link, roles, status, reporting lines. */
     @Transactional(rollbackFor = Exception.class)
-    public void updatePerson(long id, PersonInput in) {
+    public void updatePerson(Account who, long id, PersonInput in) {
         repo.lockPeople();
         Account existing = account(id);
+        String oldPan = repo.pans().getOrDefault(id, "");
+        List<ReportingLine> oldLines = repo.reportingLines().getOrDefault(id, List.of());
         if (existing == null) throw new AuthException("account not found");
         String email = in.email() == null ? existing.email() : validEmail(in.email());
         String name = in.name() == null ? existing.name() : in.name().trim();
@@ -272,14 +290,45 @@ public class AuthService {
             writeReporting(id, lines);
         }
         if (!status.equals("active")) repo.dropSessions(id);
+        String changes = changes(existing, email, name, code, !pan.equals(oldPan), designation, in.enrollNumber(), roles, status,
+                oldLines, repo.reportingLines().getOrDefault(id, List.of()));
+        activity.record(who.id(), ActivityService.PEOPLE, "person-updated", id, changes.isEmpty() ? "saved, nothing changed" : changes);
+    }
+
+    /** What an edit changed, in a line: the PAN only as "PAN changed", never its value. */
+    static String changes(Account was, String email, String name, String code, boolean panChanged, String designation,
+                                  Integer enroll, Set<String> roles, String status, List<ReportingLine> oldLines,
+                                  List<ReportingLine> newLines) {
+        List<String> out = new ArrayList<>();
+        if (!status.equals(was.status())) out.add(status.equals("active") ? "re-enabled" : "disabled");
+        if (!new LinkedHashSet<>(was.roles()).equals(roles)) out.add("roles " + String.join(", ", was.roles()) + " → " + String.join(", ", roles));
+        if (!name.equals(was.name())) out.add("name " + was.name() + " → " + name);
+        if (!email.equals(was.email())) out.add("email " + was.email() + " → " + email);
+        if (!java.util.Objects.equals(enroll, was.enrollNumber()))
+            out.add("device user " + (was.enrollNumber() == null ? "none" : "#" + was.enrollNumber()) + " → " + (enroll == null ? "none" : "#" + enroll));
+        if (!java.util.Objects.equals(code, was.employeeCode())) out.add("employee ID " + blank(was.employeeCode()) + " → " + blank(code));
+        if (!java.util.Objects.equals(designation, was.designation())) out.add("designation " + blank(was.designation()) + " → " + blank(designation));
+        if (panChanged) out.add("PAN changed");
+        if (!lines(oldLines).equals(lines(newLines))) out.add("reports to " + blank(lines(oldLines)) + " → " + blank(lines(newLines)));
+        return String.join(" · ", out);
+    }
+
+    private static String lines(List<ReportingLine> l) {
+        return l.stream().map(x -> x.managerName() + (x.project() == null || x.project().isBlank() ? "" : " (" + x.project() + ")"))
+                .sorted().reduce((a, b) -> a + ", " + b).orElse("");
+    }
+
+    private static String blank(String s) {
+        return s == null || s.isBlank() ? "none" : s;
     }
 
     /** Director-only password reset; signs the person out everywhere. */
     @Transactional(rollbackFor = Exception.class)
-    public void resetPassword(long id, String password) {
+    public void resetPassword(Account who, long id, String password) {
         if (account(id) == null) throw new AuthException("account not found");
         setPassword(id, password);
         repo.dropSessions(id);
+        activity.record(who.id(), ActivityService.PEOPLE, "password-reset", id, "signed out everywhere");
     }
 
     /**

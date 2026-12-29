@@ -1,5 +1,6 @@
 package org.ajeet.attendance;
 
+import org.ajeet.activity.ActivityService;
 import org.ajeet.auth.AuthService;
 import org.ajeet.web.Forbidden;
 import org.springframework.dao.DuplicateKeyException;
@@ -44,8 +45,10 @@ public class PunchFixService {
     public record MissingDay(String day, List<String> punches) {}
 
     private final PunchFixRepository repo;
+    private final ActivityService activity;
 
-    PunchFixService(PunchFixRepository repo) {
+    PunchFixService(PunchFixRepository repo, ActivityService activity) {
+        this.activity = activity;
         this.repo = repo;
     }
 
@@ -103,11 +106,14 @@ public class PunchFixService {
         if (r.isEmpty()) throw new IllegalArgumentException("say what happened (e.g. forgot to punch out)");
         if (r.length() > MAX_REASON) throw new IllegalArgumentException("reason is too long");
         requireOpenMonth(d);
+        long id;
         try {
-            return repo.insert(who.id(), d, from, to, r);
+            id = repo.insert(who.id(), d, from, to, r);
         } catch (DuplicateKeyException e) {
             throw new IllegalArgumentException("there's already a fix for " + d + " waiting or approved");
         }
+        activity.record(who.id(), ActivityService.PUNCH_FIX, "requested", who.id(), d + " · " + from + "–" + to + " · " + r);
+        return id;
     }
 
     /** The employee withdraws their own pending request. */
@@ -116,6 +122,7 @@ public class PunchFixService {
         if (f.accountId() != who.id()) throw new Forbidden("you can only cancel your own request");
         if (repo.decide(id, "cancelled", who.id(), "") == 0)
             throw new IllegalArgumentException("this request isn't pending any more");
+        activity.record(who.id(), ActivityService.PUNCH_FIX, "cancelled", who.id(), f.day());
     }
 
     /** A director or one of the person's managers (never their own); reject needs a reason. */
@@ -130,6 +137,8 @@ public class PunchFixService {
         if (approve) requireOpenMonth(LocalDate.parse(f.day()));
         if (repo.decide(id, approve ? "approved" : "rejected", who.id(), n) == 0)
             throw new IllegalArgumentException("this request was already decided");
+        activity.record(who.id(), ActivityService.PUNCH_FIX, approve ? "approved" : "declined", f.accountId(),
+                f.day() + (n.isEmpty() ? "" : " · " + n));
     }
 
     // --------------------------------------------------------------- helpers

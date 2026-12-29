@@ -202,7 +202,7 @@ class InventoryController {
     @DeleteMapping("/incharges/{id:[0-9]+}")
     Map<String, Boolean> removeIncharge(@CurrentAccount AuthService.Account me, @PathVariable String id) {
         Guard.requireRole(me, AuthService.DIRECTOR);
-        inventory.removeIncharge(Long.parseLong(id));
+        inventory.removeIncharge(me, Long.parseLong(id));
         return Map.of("ok", true);
     }
 

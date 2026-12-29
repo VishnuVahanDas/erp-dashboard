@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Avatar, Empty, Icon, Modal, Stat, Toasts, call, todayStr } from './ui.jsx';
 import { PeoplePicker } from './mailbox.jsx';
+import { ChangeHistory } from './activity.jsx';
 
 const PILL = { pending: 'warn', approved: 'done', delivered: 'live', rejected: 'bad', cancelled: 'idle' };
 const STATUS = { pending: 'waiting', approved: 'approved · to receive', delivered: 'received', rejected: 'declined', cancelled: 'withdrawn' };
@@ -1032,6 +1033,7 @@ function InchargesBar({ me, people, flash, setError, onChange }) {
             {free.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         )}
+        <ChangeHistory me={me} area="inventory" actions="incharge-added,incharge-removed" changed={list} />
         <div className="modal-actions">
           <button className="btn ghost" onClick={close}>Done</button>
           <button className="btn primary" disabled={!picked.length || busy} onClick={add}><Icon name="plus" size={15} />

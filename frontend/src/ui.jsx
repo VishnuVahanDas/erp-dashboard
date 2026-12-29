@@ -28,6 +28,7 @@ const paths = {
   crew: <><circle cx="9" cy="9" r="3.5" /><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6" /><circle cx="17" cy="8" r="2.5" /><path d="M16 14c2.8 0 5 2.2 5 5" /></>,
   sync: <><path d="M4 12a8 8 0 0 1 14-5.3L20 9" /><path d="M20 4v5h-5" /><path d="M20 12a8 8 0 0 1-14 5.3L4 15" /><path d="M4 20v-5h5" /></>,
   logout: <><path d="M15 4h4v16h-4" /><path d="M10 8l-4 4 4 4M6 12h10" /></>,
+  activity: <><path d="M3 12h4l3-7 4 14 3-7h4" /></>,
   menu: <><path d="M4 6.5h16M4 12h16M4 17.5h16" /></>,
   close: <><path d="M6 6l12 12M18 6L6 18" /></>,
   download: <><path d="M12 4v11M7 10l5 5 5-5" /><path d="M5 20h14" /></>,

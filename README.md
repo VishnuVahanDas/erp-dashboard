@@ -170,6 +170,36 @@ team size, never email or PAN. A director without the Employee role (director
 only) shows no "No employee ID" / "No designation" placeholders (a designation
 set for them still shows).
 
+### Activity log
+
+**Activity log** in the director's sidebar: every change anyone makes in the
+portal, newest first and grouped by day, as a sentence (*Meera Manager approved
+leave of Ravi Kumar*) with its details. Filter by range (today, 7 or 30 days,
+all time or picked dates; days are office days, India time), area, person (who
+did it or whom it was about) and text; the chips count the shown entries per
+area and filter on a click. **Load older entries** pages back 200 at a time;
+**CSV** downloads what is shown (opens in Excel). The Inventory in-charges
+dialog and the Accountants panel show the same history for their list under
+**History of changes**.
+
+What is logged: sign-ins, sign-outs and failed sign-ins (only for an existing
+account, never with what was typed), password changes and resets, people added
+or edited (what changed; a PAN only as "PAN changed"), photos, and every request
+and decision for punch fixes, on field, leave (and quotas), overtime, objectives
+(the title, never the discussion), payroll (salaries, recommendations, holidays,
+runs, corrections, finalize / reopen / paid), inventory (requests, decisions,
+items, stock in, moves, sales, returns, warehouses, in-charges), expenses
+(claims, decisions, payments, receipts, accountants) and device sync. Never
+logged: passwords, session tokens and the mailbox (who writes to whom stays
+between them). The log is append-only: entries are never edited or deleted, and
+each is written in the same transaction as its change. It starts on the first
+start of this version; in-charges and accountants named before then are copied
+in once as its first entries.
+
+| Method | Path | Who | Body / result |
+| ------ | ---- | --- | ------------- |
+| GET | `/api/activity` | director | `{entries: [{id, at, area, action, actorId, actor, subjectId, subject, detail}], more}`, newest first, 200 at a time. Optional: `from` / `to` (`YYYY-MM-DD`, India days, `to` included), `area` and `action` (comma-separated), `person` (account id: who did it or whom it was about), `q` (text in the names or detail), `before` (the last `id` of the previous page) |
+
 ### Photos
 
 Employees can upload a profile photo (optional) on **My dashboard**. The photo
@@ -699,6 +729,7 @@ can start first. If you change one, change the other repo too.
 | `inventory_incharges`, `inventory_warehouses`, `inventory_items`, `inventory_requests`, `inventory_returns`, `inventory_sales`, `inventory_movements` — items, stock and its history, item requests, returns and sales, by warehouse | dashboard | dashboard |
 | `expense_accountants`, `expense_requests`, `expense_attachments` — expense claims, receipts and who pays them | dashboard | dashboard |
 | `mail_messages`, `mail_recipients` — the mailbox: messages and who got each one (To / Cc / Bcc, read time) | dashboard | dashboard |
+| `activity_log` — the activity log: who did what, to whom and when (append-only) | dashboard | dashboard |
 | `issues`, `issue_comments` — the old Issues tab (replaced by the mailbox; left in place, unused) | — | — |
 
 ## Local dev with production data

@@ -1,5 +1,6 @@
 package org.ajeet.inventory;
 
+import org.ajeet.activity.ActivityService;
 import org.ajeet.auth.AuthService;
 import org.ajeet.web.Forbidden;
 import org.springframework.dao.DuplicateKeyException;
@@ -95,8 +96,10 @@ public class InventoryService {
                        String cancelReason) {}
 
     private final InventoryRepository repo;
+    private final ActivityService activity;
 
-    InventoryService(InventoryRepository repo) {
+    InventoryService(InventoryRepository repo, ActivityService activity) {
+        this.activity = activity;
         this.repo = repo;
     }
 
@@ -151,8 +154,17 @@ public class InventoryService {
         if (quantity < 1 || quantity > MAX_QUANTITY) throw new IllegalArgumentException("quantity must be between 1 and " + MAX_QUANTITY);
         if (priority != null && !priority.matches("(low|medium|high|critical)"))
             throw new IllegalArgumentException("priority must be low, medium, high, or critical");
-        return repo.insertRequest(who.id(), itemId, quantity, text(reason, "reason"), priority,
-                item.needsApproval() && !who.has(AuthService.DIRECTOR) ? "waiting" : "none");
+        String why = text(reason, "reason");
+        String managerState = item.needsApproval() && !who.has(AuthService.DIRECTOR) ? "waiting" : "none";
+        long id = repo.insertRequest(who.id(), itemId, quantity, why, priority, managerState);
+        activity.record(who.id(), ActivityService.INVENTORY, "requested", who.id(), quantity + " × " + item.name() + " · " + (priority == null ? "medium" : priority)
+                + (managerState.equals("waiting") ? " · waits for a manager" : "") + (why.isEmpty() ? "" : " · " + why));
+        return id;
+    }
+
+    /** "2 × Laptop", for the activity log. */
+    private static String what(Request r) {
+        return r.quantity() + " × " + r.item();
     }
 
     /** The step before the in-charge: the requester's manager or a director, never one's own request. */
@@ -165,12 +177,14 @@ public class InventoryService {
         if (!approve && n.isEmpty()) throw new IllegalArgumentException("say why the request is declined");
         if (repo.managerDecide(id, approve, who.id(), n) == 0)
             throw new IllegalArgumentException("this request isn't waiting for a manager any more");
+        activity.record(who.id(), ActivityService.INVENTORY, approve ? "manager-approved" : "manager-declined", r.accountId(), what(r) + (n.isEmpty() ? "" : " · " + n));
     }
 
     public void cancel(AuthService.Account who, long id) {
         Request r = require(id);
         if (r.accountId() != who.id()) throw new Forbidden("you can only withdraw your own request");
         if (repo.cancel(id) == 0) throw new IllegalArgumentException("this request isn't pending any more");
+        activity.record(who.id(), ActivityService.INVENTORY, "cancelled", who.id(), what(r));
     }
 
     /** The person who asked confirms they have received it. */
@@ -180,6 +194,7 @@ public class InventoryService {
         if (repo.deliver(id) == 0)
             throw new IllegalArgumentException(r.status().equals("delivered") ? "you already confirmed this delivery"
                     : "this request isn't approved, so there is nothing to receive");
+        activity.record(who.id(), ActivityService.INVENTORY, "received", who.id(), what(r));
     }
 
     // --------------------------------------------------------- the in-charge
@@ -195,6 +210,7 @@ public class InventoryService {
             if (n.isEmpty()) throw new IllegalArgumentException("say why the request is declined");
             if (repo.decide(id, "pending", "rejected", who.id(), n) == 0)
                 throw new IllegalArgumentException("this request was already decided");
+            activity.record(who.id(), ActivityService.INVENTORY, "declined", r.accountId(), what(r) + " · " + n);
             return;
         }
         if (r.managerState().equals("waiting")) throw new IllegalArgumentException("a manager has to approve this request first");
@@ -205,6 +221,7 @@ public class InventoryService {
         if (repo.decide(id, "pending", "approved", who.id(), n) == 0)
             throw new IllegalArgumentException("this request was already decided");
         repo.changeStock(r.itemId(), -r.quantity(), "issued", r.name(), "", r.reason(), null, who.id());
+        activity.record(who.id(), ActivityService.INVENTORY, "approved", r.accountId(), what(r) + (n.isEmpty() ? "" : " · " + n));
     }
 
     /** Every item and warehouse for a director's item list, read only (the controller checks the role). */
@@ -226,7 +243,9 @@ public class InventoryService {
         String nm = tag(name, "name");
         if (nm.isEmpty()) throw new IllegalArgumentException("name the warehouse");
         try {
-            return repo.insertWarehouse(nm, text(location, "location"), who.id());
+            long id = repo.insertWarehouse(nm, text(location, "location"), who.id());
+            activity.record(who.id(), ActivityService.INVENTORY, "warehouse-added", null, nm);
+            return id;
         } catch (DuplicateKeyException e) {
             throw new IllegalArgumentException("there is already a warehouse called " + nm);
         }
@@ -245,6 +264,7 @@ public class InventoryService {
             throw sameName(f.name(), f.warehouseId());
         }
         repo.changeStock(id, count, "opening", "", "", "item added", null, who.id());
+        activity.record(who.id(), ActivityService.INVENTORY, "item-added", null, f.name() + " · " + f.category() + " · " + count + " in stock");
         return id;
     }
 
@@ -267,6 +287,8 @@ public class InventoryService {
         String to = repo.item(id).warehouse();
         if (!to.equals(from)) repo.changeStock(id, 0, "moved", place(from) + " → " + place(to), "", "the whole item", null, who.id());
         if (corrected) repo.changeStock(id, stock - now, "corrected", "", "", why, null, who.id());
+        activity.record(who.id(), ActivityService.INVENTORY, "item-updated", null, f.name() + (active ? "" : " · retired") + (to.equals(from) ? "" : " · " + place(from) + " → " + place(to))
+                + (corrected ? " · stock " + now + " → " + stock + " · " + why : ""));
     }
 
     /** Units bought or delivered. */
@@ -281,6 +303,7 @@ public class InventoryService {
         if (stock == null) throw new IllegalArgumentException("pick an item");
         stock(stock + quantity(quantity));
         repo.changeStock(id, quantity, "received", from, ref, n, on, who.id());
+        activity.record(who.id(), ActivityService.INVENTORY, "stock-in", null, quantity + " × " + repo.item(id).name() + " · from " + from + (ref.isEmpty() ? "" : " · invoice " + ref));
     }
 
     /** Moves some units to the item of the same name in another warehouse (added there when missing). */
@@ -302,6 +325,7 @@ public class InventoryService {
         String way = place(item.warehouse()) + " → " + repo.item(target).warehouse();
         repo.changeStock(id, -quantity, "moved", way, "", n, null, who.id());
         repo.changeStock(target, quantity, "moved", way, "", n, null, who.id());
+        activity.record(who.id(), ActivityService.INVENTORY, "moved", null, quantity + " × " + item.name() + " · " + way);
     }
 
     /** Every movement of one item, for an in-charge or a director. */
@@ -341,6 +365,7 @@ public class InventoryService {
         if (stock < quantity) throw new IllegalArgumentException("only " + stock + " in stock - " + quantity + " sold");
         long id = repo.insertSale(itemId, quantity, buyer, n, day, who.id());
         repo.changeStock(itemId, -quantity, "sold", buyer, "", n, day, who.id());
+        activity.record(who.id(), ActivityService.INVENTORY, "sold", null, quantity + " × " + repo.item(itemId).name() + " · to " + buyer + " · " + day);
         return id;
     }
 
@@ -353,6 +378,7 @@ public class InventoryService {
         Sold s = repo.cancelSale(id, n, who.id())
                 .orElseThrow(() -> new IllegalArgumentException("sale not found, or already cancelled"));
         repo.changeStock(s.itemId(), s.quantity(), "sale_cancelled", s.customer(), "", n, null, who.id());
+        activity.record(who.id(), ActivityService.INVENTORY, "sale-cancelled", null, s.quantity() + " × " + repo.item(s.itemId()).name() + " · to " + s.customer() + " · " + n);
     }
 
     /** Not in the future; one day of slack because the server's clock (UTC) is behind the office's. */
@@ -371,11 +397,12 @@ public class InventoryService {
 
     public void addIncharge(AuthService.Account who, long accountId) {
         if (!repo.activeAccount(accountId)) throw new IllegalArgumentException("pick an active person");
-        repo.addIncharge(accountId, who.id());
+        if (repo.addIncharge(accountId, who.id()) > 0) activity.record(who.id(), ActivityService.INVENTORY, "incharge-added", accountId, "");
     }
 
-    public void removeIncharge(long accountId) {
+    public void removeIncharge(AuthService.Account who, long accountId) {
         if (repo.removeIncharge(accountId) == 0) throw new IllegalArgumentException("this person isn't an in-charge");
+        activity.record(who.id(), ActivityService.INVENTORY, "incharge-removed", accountId, "");
     }
 
     // --------------------------------------------------------------- helpers
@@ -415,7 +442,10 @@ public class InventoryService {
         if (!r.status().equals("delivered")) throw new IllegalArgumentException("can only return items that were delivered");
         if (r.returnState() != null) throw new IllegalArgumentException("this item was already handed back");
         try {
-            return repo.insertReturn(requestId, r.itemId(), who.id(), r.quantity(), text(reason, "reason"));
+            String why = text(reason, "reason");
+            long id = repo.insertReturn(requestId, r.itemId(), who.id(), r.quantity(), why);
+            activity.record(who.id(), ActivityService.INVENTORY, "return-requested", who.id(), what(r) + (why.isEmpty() ? "" : " · " + why));
+            return id;
         } catch (DuplicateKeyException e) {
             throw new IllegalArgumentException("this item was already handed back");
         }
@@ -439,6 +469,7 @@ public class InventoryService {
         } else {
             repo.changeStock(ret.itemId(), 0, "damaged", ret.name(), "", ret.quantity() + " returned damaged, written off", null, who.id());
         }
+        activity.record(who.id(), ActivityService.INVENTORY, condition.equals("good") ? "return-good" : "return-damaged", ret.accountId(), ret.quantity() + " × " + ret.item());
     }
 
     /** The form with every field checked and trimmed. */

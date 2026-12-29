@@ -222,8 +222,9 @@ class InventoryRepository {
                 .params(accountId).query(Integer.class).optional().isPresent();
     }
 
-    void addIncharge(long accountId, long by) {
-        db.sql("INSERT INTO inventory_incharges (account_id, added_by) VALUES (?, ?) ON CONFLICT DO NOTHING")
+    /** 0 = they already were one. */
+    int addIncharge(long accountId, long by) {
+        return db.sql("INSERT INTO inventory_incharges (account_id, added_by) VALUES (?, ?) ON CONFLICT DO NOTHING")
                 .params(accountId, by).update();
     }
 
